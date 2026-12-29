@@ -19,6 +19,8 @@ fun postId(sourceId: String, key: String): String =
 fun excerptOf(html: String, max: Int = 280): String {
     val body = Jsoup.parse(html).body()
     body.select("script,style,figure,figcaption,iframe,table").remove()
+    // A standfirst often has no full stop, and would run straight into the paragraph after it.
+    body.select("p").filter { it.nextElementSibling() != null && it.text().lastOrNull()?.isLetterOrDigit() == true }.forEach { it.appendText(".") }
     val text = body.text()
         .replace(Regex("""\s*(The post .{0,300} appeared first on .{0,80}|Continue reading\.*|Read more\.*|Read the full (story|article).{0,60})\s*$""", RegexOption.IGNORE_CASE), "")
         .trim()

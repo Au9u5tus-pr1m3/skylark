@@ -12,6 +12,9 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.random.Random
 
 class Track(val title: String, val url: String)
@@ -53,7 +56,8 @@ class Archives(private val net: Net, private val random: Random = Random.Default
     }
 
     private suspend fun cleveland(s: Source, count: Int, now: Long): List<Post> {
-        val url = s.url + "?type=Painting&has_image=1&cc0=1&limit=$count&skip=${random.nextInt(3_900)}"
+        // Only what is hanging in the galleries now: the full 3,900 includes a lot of loose manuscript pages.
+        val url = s.url + "?type=Painting&has_image=1&cc0=1&currently_on_view=1&limit=$count&skip=${random.nextInt(430)}"
         return json(url)["data"]!!.jsonArray.mapNotNull { row ->
             val o = row.jsonObject
             val image = (o["images"] as? JsonObject)?.get("web")?.let { it as? JsonObject }?.str("url") ?: return@mapNotNull null
@@ -82,11 +86,13 @@ class Archives(private val net: Net, private val random: Random = Random.Default
             Post(
                 id = postId(s.id, id), sourceId = s.id, sourceName = s.name, topic = s.topic,
                 title = o.str("creator") ?: o.str("title") ?: return@mapNotNull null,
-                excerpt = listOfNotNull(place.ifEmpty { null } ?: o.str("title"), o.str("date")?.take(10)).joinToString("\n"),
+                excerpt = listOfNotNull(place.ifEmpty { null } ?: o.str("title"), o.str("date")?.take(10)?.let(::longDate)).joinToString("\n"),
                 url = "https://archive.org/details/$id", concertId = id, publishedAt = now, fetchedAt = now,
             )
         }
     }
+
+    private fun longDate(iso: String) = runCatching { LocalDate.parse(iso).format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.UK)) }.getOrDefault(iso)
 
     suspend fun tracks(concertId: String): List<Track> {
         val files = json("https://archive.org/metadata/$concertId")["files"]!!.jsonArray.map { it.jsonObject }

@@ -9,6 +9,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.prajwal.skylark.data.Db
 import com.prajwal.skylark.data.Repository
+import com.prajwal.skylark.media.ConcertPlayer
 import com.prajwal.skylark.net.AddSource
 import com.prajwal.skylark.net.Archives
 import com.prajwal.skylark.net.Net
@@ -18,6 +19,8 @@ class SkylarkApp : Application(), SingletonImageLoader.Factory {
     val archives by lazy { Archives(net) }
     val addSource by lazy { AddSource(net) }
     val repository by lazy { Repository(Room.databaseBuilder(this, Db::class.java, "skylark.db").build(), net, archives) }
+
+    val concertPlayer by lazy { ConcertPlayer(this, archives) }
 
     override fun newImageLoader(context: PlatformContext) = ImageLoader.Builder(context)
         .components { add(OkHttpNetworkFetcherFactory(callFactory = { net.client })) }

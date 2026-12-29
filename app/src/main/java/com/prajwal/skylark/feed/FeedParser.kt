@@ -70,7 +70,7 @@ object FeedParser {
     /** The opening lines of a video description, before the links and sponsors start. */
     private fun videoAbout(text: String) = text.lineSequence().map { it.trim() }
         .takeWhile { !it.contains(Regex("https?://|\\d% off|sponsor|squarespace|subscribe|patreon", RegexOption.IGNORE_CASE)) }
-        .filter { it.isNotEmpty() }.joinToString(" ").let { if (it.endsWith(':')) "" else it }
+        .filter { it.isNotEmpty() }.joinToString(" ").replace(Regex("(^|\\s)#[\\p{L}\\p{N}_]+"), "").trim().let { if (it.endsWith(':')) "" else it }
 
     private fun hackerNewsLine(html: String): String {
         val t = plain(html)
