@@ -2,8 +2,11 @@ name: Build
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish, such as 0.1"
+        required: true
 permissions:
   contents: write
 jobs:
@@ -17,19 +20,20 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - uses: gradle/actions/setup-gradle@v6
       - name: Version
-        run: echo "VERSION_NAME=$([ "${GITHUB_REF_TYPE}" = tag ] && echo "${GITHUB_REF_NAME#v}" || echo "0.0.${GITHUB_RUN_NUMBER}")" >> "$GITHUB_ENV"
+        run: echo "VERSION_NAME=${VERSION:-0.0.${GITHUB_RUN_NUMBER}}" >> "$GITHUB_ENV"
+        env: { VERSION: "${{ inputs.version }}" }
       - run: ./gradlew testDebugUnitTest assembleRelease
       - run: mv app/build/outputs/apk/release/app-release.apk skylark-${VERSION_NAME}.apk
       - uses: actions/upload-artifact@v7
         with: { name: skylark-apk, path: "skylark-*.apk" }
       - name: Publish release
-        if: github.ref_type == 'tag'
-        run: gh release create "$GITHUB_REF_NAME" skylark-*.apk --title "Skylark ${VERSION_NAME}" --generate-notes
+        if: github.event_name == 'workflow_dispatch'
+        run: gh release create "v${VERSION_NAME}" skylark-*.apk --target "$GITHUB_SHA" --title "Skylark ${VERSION_NAME}" --generate-notes
         env: { GH_TOKEN: "${{ github.token }}" }
   tour:
     # The installed app on a real Android system, against live sources. Pictures land on the ci-shots branch.
     runs-on: ubuntu-latest
-    if: github.ref_type == 'branch'
+    if: github.event_name == 'push'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6

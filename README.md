@@ -36,7 +36,7 @@ Only install Skylark from this repository's Releases page. The signing key (`app
 ./gradlew assembleRelease
 ```
 
-Every push to `main` runs the tests, builds the app, and walks through it on an emulator (pictures on the `ci-shots` branch). Pushing a tag such as `v0.2` publishes a release.
+Every push to `main` runs the tests, builds the app, and walks through it on an emulator (pictures on the `ci-shots` branch). To publish a release, open Actions, choose Build, press Run workflow and type a version such as `0.2`.
 
 ## Credits
 
