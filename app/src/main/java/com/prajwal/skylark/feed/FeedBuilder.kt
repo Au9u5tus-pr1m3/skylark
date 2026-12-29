@@ -54,6 +54,12 @@ object FeedBuilder {
         return out
     }
 
+    /** Adds inspiration a feed doesn't have yet to its end, leaving everything already in it where it was. */
+    fun extend(feed: List<FeedItem>, topic: Topic?, posts: List<Post>, seen: Set<String>, seed: Int): List<FeedItem> {
+        val have = feed.map { it.key }.toSet()
+        return feed + inspiration(posts.filter { (topic == null || it.topic == topic) && it.id !in have && it.id !in seen }, seed).map { FeedItem.Entry(it) }
+    }
+
     /** A topic tab shows everything recent, seen or not, so a story can be found again. */
     fun topic(topic: Topic, posts: List<Post>, sources: List<Source>, now: Long): List<FeedItem> {
         val mine = posts.filter { it.topic == topic }

@@ -94,6 +94,14 @@ https://shop.example.com</media:description></media:group></entry></feed>"""
         assertEquals(home.size, home.map { it.key }.toSet().size)
     }
 
+    @Test fun `new inspiration joins the end without moving anything`() {
+        val home = FeedBuilder.home(listOf(post("a", "News one", 1)), emptyList(), emptySet(), NOW, 1)
+        val posts = listOf(post("m", "Seen song", 9, Topic.MUSIC), post("m", "New song", 9, Topic.MUSIC), post("t", "More news", 1))
+        val longer = FeedBuilder.extend(home, null, posts, setOf(posts[0].id), 1)
+        assertEquals(home, longer.take(home.size))
+        assertEquals(listOf(posts[1].id), longer.drop(home.size).map { it.key })
+    }
+
     @Test fun `seen stories stay away, even when another outlet picks them up later`() {
         val first = post("a", "Quake strikes northern Chile coast tonight", 4)
         val later = post("b", "Quake strikes northern Chile coast", 1)

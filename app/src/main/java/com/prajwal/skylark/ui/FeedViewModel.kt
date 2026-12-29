@@ -80,7 +80,10 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         val known = current.filterIsInstance<FeedItem.Entry>().flatMap { e -> e.story.all.map { it.id } }.toSet()
         val fresh = withContext(Dispatchers.Default) { FeedBuilder.home(snap.posts, snap.sources, snap.seen, lastRefresh, seed) }
             .count { it.isNews && (it as FeedItem.Entry).story.all.none { p -> p.id in known } }
-        _state.update { it.copy(waiting = fresh) }
+        // Home's news stays as it is until asked, but nothing else should wait: a first refresh cut short
+        // would otherwise leave topic tabs empty.
+        val feeds = build(snap) + (null to FeedBuilder.extend(current, null, snap.posts, snap.seen, seed))
+        _state.update { it.copy(feeds = feeds, waiting = fresh) }
     }
 
     private suspend fun show(snap: Snapshot) {
@@ -107,9 +110,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                 val snap = repo.snapshot()
                 _state.update { s ->
                     val shown = s.feeds?.get(tab) ?: return@update s
-                    val keys = shown.map { it.key }.toSet()
-                    val extra = FeedBuilder.inspiration(snap.posts.filter { (tab == null || it.topic == tab) && it.id !in keys && it.id !in seenBefore }, seed)
-                    s.copy(feeds = s.feeds + (tab to shown + extra.map { FeedItem.Entry(it) }))
+                    s.copy(feeds = s.feeds + (tab to FeedBuilder.extend(shown, tab, snap.posts, seenBefore, seed)))
                 }
             } finally { loadingMore = false }
         }
