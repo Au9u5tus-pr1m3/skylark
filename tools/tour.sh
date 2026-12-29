@@ -8,4 +8,15 @@ adb shell am instrument -w com.prajwal.skylark.test/androidx.test.runner.Android
 adb logcat -d -v brief "*:W" | tail -n 3000 > shots/log.txt
 adb pull /sdcard/Android/data/com.prajwal.skylark/files/shots/. shots/
 adb exec-out screencap -p > shots/last.png
+
+# Then the shrunk release build, which is what a phone gets, in dark mode.
+adb shell cmd uimode night yes
+adb install -r app/build/outputs/apk/release/app-release.apk
+adb logcat -c
+adb shell am start -W -n com.prajwal.skylark/.MainActivity
+sleep 40
+adb exec-out screencap -p > shots/9-release.png
+adb logcat -d -v brief "*:E" | tail -n 500 > shots/release-log.txt
+adb shell pidof com.prajwal.skylark || exit 1
+! grep -q "FATAL EXCEPTION" shots/release-log.txt || exit 1
 grep -q "^OK (" shots/result.txt
