@@ -17,7 +17,7 @@ class PlayerProbe {
         val out = StringBuilder()
         val origin = "https://com.prajwal.skylark"
         ActivityScenario.launch(MainActivity::class.java).use { s ->
-            for (id in listOf("EZdiVGwQECI", "4VoUofxlNsE", "M7lc1UVf-VE")) for (how in listOf("data", "url")) {
+            for (id in listOf("M7lc1UVf-VE")) for (how in listOf("data")) {
                 lateinit var web: WebView
                 s.onActivity { a ->
                     web = WebView(a)
@@ -36,6 +36,7 @@ class PlayerProbe {
                     if (how == "data") web.loadDataWithBaseURL(origin, playerPage(id), "text/html", "utf-8", null) else web.loadUrl("$origin/")
                 }
                 Thread.sleep(12_000)
+                InstrumentationRegistry.getInstrumentation().let { i -> File(i.targetContext.getExternalFilesDir(null), "shots").apply { mkdirs() }.resolve("probe.png").outputStream().use { i.uiAutomation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
                 s.onActivity { web.evaluateJavascript("JSON.stringify([window.player&&player.getPlayerState&&player.getPlayerState(),window.player&&player.getCurrentTime&&player.getCurrentTime(),document.referrer,location.href])") { r -> synchronized(out) { out.appendLine("$id $how state $r") } } }
                 Thread.sleep(1000)
                 s.onActivity { web.destroy() }

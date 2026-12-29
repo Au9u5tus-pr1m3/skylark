@@ -78,7 +78,7 @@ fun YouTubePlayer(videoId: String, modifier: Modifier = Modifier) = key(videoId)
 
 internal enum class Problem(val text: String, val canRetry: Boolean = false) {
     GONE("This video is no longer available."),
-    NOT_HERE("This video can only be watched on YouTube."),
+    NOT_HERE("YouTube wouldn’t play this one here.", canRetry = true),
     FAILED("The video couldn't load.", canRetry = true);
 
     companion object {
