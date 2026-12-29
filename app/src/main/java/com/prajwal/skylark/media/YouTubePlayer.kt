@@ -119,7 +119,7 @@ private fun Player(videoId: String, activity: Activity?, onProblem: (Problem) ->
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-private fun playerView(context: Context, videoId: String, fullScreen: FullScreen, onProblem: (Problem) -> Unit) = WebView(context).apply {
+internal fun playerView(context: Context, videoId: String, fullScreen: FullScreen, onProblem: (Problem) -> Unit) = WebView(context).apply {
     settings.apply {
         harden()
         javaScriptEnabled = true
