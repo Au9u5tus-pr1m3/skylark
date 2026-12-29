@@ -8,10 +8,12 @@ import com.prajwal.skylark.feed.FeedParser
 import com.prajwal.skylark.feed.canonicalUrl
 import org.jsoup.Jsoup
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.UnknownHostException
 
 class Candidate(val source: Source, val latest: List<String>)
 
-/** Turns whatever link was pasted into a feed: a feed address, a website, or a YouTube channel. */
+/** Turns whatever was typed or pasted into a source: a YouTube channel by name or link, a website, or a feed address. */
 class AddSource(private val net: Net) {
     suspend fun find(pasted: String): Candidate {
         val text = pasted.trim()
@@ -20,20 +22,39 @@ class AddSource(private val net: Net) {
             text.startsWith("http://") -> text.replaceFirst("http", "https")
             text.startsWith("https://") -> text
             text.contains('.') && !text.contains(' ') -> "https://$text"
-            else -> throw IOException("That doesn’t look like a link. Paste a website, feed or YouTube channel address.")
+            text.isEmpty() -> throw IOException("Type a YouTube channel’s name, or paste a link.")
+            // Most channels' addresses are their names run together: Johnny Harris is youtube.com/@johnnyharris.
+            else -> return byName(text)
         }
         return if (Regex("^https://(www\\.|m\\.)?youtube\\.com/").containsMatchIn(url)) youtube(url) else website(url)
     }
 
+    private suspend fun byName(name: String): Candidate {
+        val notFound = IOException("No YouTube channel goes by exactly that name. Open the channel on YouTube, copy its link and paste it here.")
+        val found = try { youtube("https://www.youtube.com/@" + name.filter { it.isLetterOrDigit() || it in "._-" }) } catch (e: IOException) {
+            throw if (e is UnknownHostException || e is InterruptedIOException) e else notFound
+        }
+        // A stranger may hold that address. Only accept a channel whose name shares a word with what was typed.
+        fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 2 && it != "the" }.toSet()
+        val typed = words(name)
+        val run = name.lowercase().filter { it.isLetterOrDigit() }
+        if (words(found.source.name).none { it in typed || run.contains(it) } && found.source.name.lowercase().filter { it.isLetterOrDigit() } != run) throw notFound
+        return found
+    }
+
     private suspend fun youtube(url: String): Candidate {
         val direct = Regex("/channel/(UC[A-Za-z0-9_-]{22})").find(url)?.groupValues?.get(1)
+        val page = runCatching { net.get(url).body }.getOrElse { if (direct == null) throw it else "" }
         // Phones are sent the mobile page, which writes its quotes as \x22.
         val id = direct ?: Regex("""externalId(?:"|\\x22):\s*(?:"|\\x22)(UC[A-Za-z0-9_-]{22})""")
-            .find(net.get(url).body)?.groupValues?.get(1)
+            .find(page)?.groupValues?.get(1)
             ?: throw IOException("Couldn’t find a channel there. Open the channel’s own page on YouTube and copy that link.")
         // The plain channel feed carries the channel's name; the Shorts-free one is titled only "Videos".
         val named = FeedParser.parse(draft("yt-$id", Kind.YOUTUBE, url), net.get("https://www.youtube.com/feeds/videos.xml?channel_id=$id").body, System.currentTimeMillis())
-        return Candidate(draft("yt-$id", Kind.YOUTUBE, Catalog.youtubeFeed(id)).copy(name = named.title.ifEmpty { "YouTube channel" }), named.posts.take(3).map { it.title })
+        return Candidate(draft("yt-$id", Kind.YOUTUBE, Catalog.youtubeFeed(id)).copy(
+            name = named.title.ifEmpty { "YouTube channel" },
+            icon = Regex("""property="og:image" content="(https://yt3\.[^"=]+)""").find(page)?.groupValues?.get(1)?.let { "$it=s176-c-k-c0x00ffffff-no-rj" },
+        ), named.posts.take(3).map { it.title })
     }
 
     private suspend fun website(url: String): Candidate {
@@ -53,7 +74,7 @@ class AddSource(private val net: Net) {
         val draft = draft("my-" + canonicalUrl(f.finalUrl), Kind.RSS, f.finalUrl)
         val parsed = FeedParser.parse(draft, f.body, System.currentTimeMillis())
         if (parsed.posts.isEmpty()) return null
-        return Candidate(draft.copy(name = parsed.title.ifEmpty { canonicalUrl(f.finalUrl).substringBefore('/') }.take(60)), parsed.posts.take(3).map { it.title })
+        return Candidate(draft.copy(icon = "https://www.google.com/s2/favicons?domain=${canonicalUrl(f.finalUrl).substringBefore('/')}&sz=128", name = parsed.title.ifEmpty { canonicalUrl(f.finalUrl).substringBefore('/') }.take(60)), parsed.posts.take(3).map { it.title })
     }
 
     private fun draft(id: String, kind: Kind, url: String) = Source(id, "", Topic.TECH, kind, url, builtIn = false)

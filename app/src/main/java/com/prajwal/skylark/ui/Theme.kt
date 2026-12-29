@@ -62,6 +62,7 @@ val Topic.tint: Color
     @Composable get() = when (this) {
         Topic.TECH -> if (LocalDark.current) Color(0xFF8DB4F5) else Color(0xFF2559B0)
         Topic.MARKETS -> if (LocalDark.current) Color(0xFF7CCBA4) else Color(0xFF1B6E4C)
+        Topic.LEARN -> if (LocalDark.current) Color(0xFFE3D27A) else Color(0xFF6B5A08)
         Topic.ART -> if (LocalDark.current) Color(0xFFEFA0C5) else Color(0xFF9C2F67)
         Topic.MUSIC -> if (LocalDark.current) Color(0xFFBFA6F5) else Color(0xFF6440B5)
         Topic.ADVENTURE -> if (LocalDark.current) Color(0xFFE9B07A) else Color(0xFF8F4A12)

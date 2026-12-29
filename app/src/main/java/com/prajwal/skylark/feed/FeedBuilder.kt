@@ -13,7 +13,7 @@ object FeedBuilder {
     private const val BOOST_PER_OUTLET = 3 * HOUR
     private const val MAX_BOOST = 12 * HOUR
     private const val PER_SOURCE = 10
-    private const val NEWS_PER_INSPIRATION = 3
+    private const val NEWS_PER_INSPIRATION = 2
 
     /** Newest first, with each extra outlet covering a story worth three hours of freshness. */
     fun score(s: Story): Long =
@@ -21,7 +21,9 @@ object FeedBuilder {
 
     fun news(posts: List<Post>, sources: List<Source>, now: Long): List<Story> {
         val official = sources.filter { it.official }.map { it.id }.toSet()
-        val recent = posts.filter { it.topic.isNews && now - it.publishedAt <= NEWS_WINDOW }
+        // A project that releases every day is news once: only its latest version matters.
+        val latest = posts.filter { it.sourceId.startsWith("gh-") && it.url.contains("/releases/") }.groupBy { it.sourceId }.mapValues { (_, ps) -> ps.maxOf { it.publishedAt } }
+        val recent = posts.filter { it.topic.isNews && now - it.publishedAt <= NEWS_WINDOW && it.publishedAt == (latest[it.sourceId] ?: it.publishedAt) }
         val perSource = HashMap<String, Int>()
         return Grouping.group(recent, official).sortedByDescending(::score)
             .filter { s -> s.outlets.size > 1 || perSource.merge(s.lead.sourceId, 1, Int::plus)!! <= PER_SOURCE }

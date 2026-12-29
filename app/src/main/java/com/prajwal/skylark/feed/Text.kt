@@ -16,7 +16,7 @@ fun postId(sourceId: String, key: String): String =
         .take(10).joinToString("") { "%02x".format(it) }
 
 /** Plain text from feed HTML, cut at a sentence or word so it never ends mid-word. */
-fun excerptOf(html: String, max: Int = 280): String {
+fun excerptOf(html: String, max: Int = 420): String {
     val body = Jsoup.parse(html).body()
     body.select("script,style,figure,figcaption,iframe,table").remove()
     // A standfirst often has no full stop, and would run straight into the paragraph after it.

@@ -71,7 +71,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun refresh(byHand: Boolean) {
         if (_state.value.refreshing) return
         _state.update { it.copy(refreshing = true) }
-        val result = repo.refresh()
+        val result = repo.refresh(byHand)
         lastRefresh = System.currentTimeMillis()
         val snap = repo.snapshot()
         _state.update { it.copy(refreshing = false, offline = result.tried > 0 && result.failed == result.tried) }

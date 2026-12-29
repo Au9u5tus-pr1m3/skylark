@@ -47,6 +47,7 @@ android {
         isIncludeAndroidResources = true
         all {
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
+            it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             it.systemProperty("live", System.getProperty("live") ?: "false")
             it.maxHeapSize = "2g"
         }
@@ -76,6 +77,7 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
     implementation(libs.webkit)
+    implementation(libs.backdrop)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

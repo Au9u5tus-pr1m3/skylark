@@ -19,14 +19,25 @@ class ParsedFeed(val title: String, val posts: List<Post>)
 
 object FeedParser {
     private const val KEEP = 30
-    private val videoLink = Regex("""(?:youtube(?:-nocookie)?\.com/(?:watch\?v=|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})""")
+
+    /** What marks a project as being about AI, in its name or its one-line description. */
+    private val aboutAi = Regex(
+        """\b(ai|a\.i\.|agi|llms?|gpt|agents?|agentic|claude|codex|gemini|openai|anthropic|mcp|rag|prompts?|chatbots?|copilot|inference|embeddings?|diffusion|transformers?|neural|""" +
+            """machine learning|deep learning|reinforcement learning|fine-?tun\w*|text-to-\w+|speech[- ]recognition|tts|vision[- ]language|multimodal|language models?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
 
     fun looksLikeFeed(body: String) = Regex("<(rss|feed|rdf:RDF)[\\s>]", RegexOption.IGNORE_CASE).containsMatchIn(body.take(2000))
 
     fun parse(source: Source, body: String, now: Long): ParsedFeed {
-        if (source.kind == Kind.PAPERS) return ParsedFeed(source.name, papers(source, body, now))
+        when (source.kind) {
+            Kind.PAPERS -> return ParsedFeed(source.name, papers(source, body, now))
+            Kind.TRENDING_MODELS -> return ParsedFeed(source.name, models(source, body, now))
+            else -> Unit
+        }
         require(looksLikeFeed(body)) { "Not a feed" }
         val doc = Jsoup.parse(body, source.url, Parser.xmlParser())
+        if (source.kind == Kind.TRENDING_REPOS) return ParsedFeed(source.name, repos(source, doc, now))
         val title = plain((doc.selectFirst("channel > title") ?: doc.selectFirst("feed > title"))?.text().orEmpty())
         val posts = doc.select("item, entry").mapNotNull { runCatching { post(source, it, now) }.getOrNull() }
             .distinctBy { it.id }.sortedByDescending { it.publishedAt }.take(KEEP)
@@ -47,22 +58,16 @@ object FeedParser {
             ?: e.getElementsByTag("media:description").firstOrNull()?.wholeText().orEmpty()
         // An undated item is treated as old: showing a source's whole back catalogue as news would be worse than missing it.
         val date = e.child("pubDate", "published", "dc:date", "updated")?.let(::parseDate) ?: 0L
-        val isHn = source.id == "hn"
-        val videoId = if (source.kind == Kind.YOUTUBE) e.child("yt:videoId") ?: videoLink.find(link)?.groupValues?.get(1)
-        else videoLink.find(html)?.groupValues?.get(1)?.takeIf { source.id == "sotw" || source.id == "open-culture" }
+        val videoId = e.child("yt:videoId") ?: Embeds.ofLink(link) ?: Embeds.inText(html) ?: Embeds.inText(summary)
         return Post(
             id = postId(source.id, e.child("guid", "id") ?: link),
             sourceId = source.id, sourceName = source.name, topic = source.topic,
             title = title,
-            excerpt = when {
-                isHn -> hackerNewsLine(summary)
-                source.kind == Kind.YOUTUBE -> excerptOf(videoAbout(summary), 200)
-                else -> excerptOf(summary).ifEmpty { excerptOf(html) }.removePrefix(title).trimStart()
-            },
+            excerpt = if (source.kind == Kind.YOUTUBE) excerptOf(videoAbout(summary), 260)
+            else excerptOf(summary).ifEmpty { excerptOf(html) }.removePrefix(title).trimStart(),
             url = link.replaceFirst("http://", "https://"),
-            image = if (source.kind == Kind.YOUTUBE) "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" else image(e, html, summary, link),
+            image = if (source.kind == Kind.YOUTUBE) thumbnail(videoId!!) else image(e, html, summary, link),
             videoId = videoId,
-            commentsUrl = e.child("comments")?.takeIf { it.startsWith("http") && isHn },
             publishedAt = minOf(date, now), fetchedAt = now,
         )
     }
@@ -72,12 +77,40 @@ object FeedParser {
         .takeWhile { !it.contains(Regex("https?://|\\d% off|sponsor|squarespace|subscribe|patreon", RegexOption.IGNORE_CASE)) }
         .filter { it.isNotEmpty() }.joinToString(" ").replace(Regex("(^|\\s)#[\\p{L}\\p{N}_]+"), "").trim().let { if (it.endsWith(':')) "" else it }
 
-    private fun hackerNewsLine(html: String): String {
-        val t = plain(html)
-        val points = Regex("Points: (\\d+)").find(t)?.groupValues?.get(1) ?: return ""
-        val comments = Regex("# Comments: (\\d+)").find(t)?.groupValues?.get(1) ?: "0"
-        return "$points points and $comments comments on Hacker News"
+    fun thumbnail(videoId: String) = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+
+    /** The day's most starred projects, keeping the ones about AI. */
+    private fun repos(source: Source, doc: Element, now: Long): List<Post> {
+        val day = doc.selectFirst("channel > pubDate, channel > lastBuildDate")?.text()?.let(::parseDate) ?: now
+        return doc.select("item").mapNotNull { e ->
+            val name = e.child("title") ?: return@mapNotNull null
+            val about = Jsoup.parse(e.child("description").orEmpty()).selectFirst("p")?.text().orEmpty()
+                .replace(Regex("""https?://\S+|[\p{So}\p{Cn}\uFE0F]"""), "").replace(Regex("\\s+"), " ").trim()
+            if (!aboutAi.containsMatchIn(name.replace('-', ' ') + " " + about)) return@mapNotNull null
+            Post(
+                id = postId(source.id, name), sourceId = source.id, sourceName = source.name, topic = source.topic,
+                title = name.substringAfter('/'), excerpt = listOf(excerptOf(about), "By ${name.substringBefore('/')}. One of today’s most starred projects on GitHub.").filter { it.isNotEmpty() }.joinToString("\n"),
+                url = e.child("link") ?: "https://github.com/$name", image = "https://opengraph.githubassets.com/1/$name",
+                publishedAt = minOf(day, now), fetchedAt = now,
+            )
+        }.take(6)
     }
+
+    /** Models under a fortnight old that are climbing. One is news on the day it first shows up here, not on the day it was uploaded. */
+    private fun models(source: Source, body: String, now: Long): List<Post> = Json.parseToJsonElement(body).jsonArray.mapNotNull { row ->
+        val o = row.jsonObject
+        val name = o.str("id") ?: return@mapNotNull null
+        val made = o.str("createdAt")?.let(::parseDate) ?: return@mapNotNull null
+        if (now - made > 14 * 86_400_000L) return@mapNotNull null
+        val task = o.str("pipeline_tag")?.replace('-', ' ')?.replace(Regex("^image text to text$"), "text and image")?.replaceFirstChar(Char::uppercase)
+        Post(
+            id = postId(source.id, name), sourceId = source.id, sourceName = source.name, topic = source.topic,
+            title = name.substringAfter('/'),
+            excerpt = "${task ?: "AI"} model by ${name.substringBefore('/')}. ${"%,d".format(o["likes"]?.jsonPrimitive?.intOrNull ?: 0)} likes, and trending on Hugging Face.",
+            url = "https://huggingface.co/$name", image = "https://cdn-thumbnails.huggingface.co/social-thumbnails/models/$name.png",
+            publishedAt = now, fetchedAt = now,
+        )
+    }.take(4)
 
     /** Biggest declared picture first, then the first real one inside the article text. */
     private fun image(e: Element, html: String, summary: String, base: String): String? {

@@ -85,12 +85,12 @@ https://shop.example.com</media:description></media:group></entry></feed>"""
         assertEquals(2, news.first().outlets.size)
     }
 
-    @Test fun `home gives one idea after three stories, then caught up, then only ideas`() {
+    @Test fun `home gives one idea after two stories, then caught up, then only ideas`() {
         val news = (1..7).map { post("n$it", "Entirely${it}x unique${it}y headline${it}z", it) }
-        val ideas = (1..6).map { post("i$it", "Idea $it", 500, Topic.entries[2 + it % 4]) }
+        val ideas = (1..6).map { post("i$it", "Idea $it", 500, Topic.entries[2 + it % 5]) }
         val home = FeedBuilder.home(news + ideas, emptyList(), emptySet(), NOW, 1)
         val shape = home.joinToString("") { if (it is FeedItem.Entry) if (it.story.lead.topic.isNews) "N" else "i" else "|" }
-        assertEquals("NNNiNNNiN|iiii", shape)
+        assertEquals("NNiNNiNNiN|iii", shape)
         assertEquals(home.size, home.map { it.key }.toSet().size)
     }
 
@@ -121,9 +121,34 @@ https://shop.example.com</media:description></media:group></entry></feed>"""
     }
 
     @Test fun `excerpts end cleanly`() {
-        val long = "Word ".repeat(100)
-        assertTrue(excerptOf(long).let { it.length <= 281 && it.endsWith("Word…") })
+        val long = "Word ".repeat(200)
+        assertTrue(excerptOf(long).let { it.length <= 421 && it.endsWith("Word…") })
         assertEquals("", excerptOf(""))
+    }
+
+    @Test fun `finds the video in an article but not a playlist or one beside every story`() {
+        assertEquals("dQw4w9WgXcQ", Embeds.inPage("""<article><p>Watch</p><iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ?feature=oembed"></iframe></article>"""))
+        assertEquals("dQw4w9WgXcQ", Embeds.inPage("""<main><lite-youtube videoid="dQw4w9WgXcQ"></lite-youtube> youtube</main>"""))
+        assertEquals("dQw4w9WgXcQ", Embeds.inPage("""<script type="application/ld+json">{"embedUrl":"https:\/\/www.youtube.com\/embed\/dQw4w9WgXcQ"}</script>"""))
+        assertNull(Embeds.inPage("""<article>Text</article><aside><iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe></aside>"""))
+        assertNull(Embeds.inPage("""<article><iframe src="https://www.youtube.com/embed/videoseries?list=PL123"></iframe></article>"""))
+        assertNull(Embeds.inPage("""<div><iframe src="https://www.youtube.com/embed/aaaaaaaaaaa"></iframe><iframe src="https://www.youtube.com/embed/bbbbbbbbbbb"></iframe></div>"""))
+        assertEquals("dQw4w9WgXcQ", Embeds.ofLink("https://youtu.be/dQw4w9WgXcQ?t=4"))
+        assertEquals("dQw4w9WgXcQ", Embeds.ofLink("https://m.youtube.com/watch?app=desktop&v=dQw4w9WgXcQ"))
+        assertNull(Embeds.ofLink("https://www.youtube.com/@kexp"))
+    }
+
+    @Test fun `trending projects keep only the ones about AI`() {
+        fun item(name: String, about: String) = "<item><title>$name</title><link>https://github.com/$name</link><description>&lt;p&gt;$about&lt;/p&gt;&lt;hr&gt;&lt;h1&gt;Readme with ai in it&lt;/h1&gt;</description></item>"
+        val xml = "<rss><channel><title>T</title><pubDate>Tue, 29 Dec 2026 07:56:21 GMT</pubDate>${item("a/agent-kit", "Tools 🌅 https://x.dev")}${item("b/tool", "Runs LLMs at home")}${item("c/or-tools", "Operations research")}${item("d/mail", "A better email client")}</channel></rss>"
+        val posts = FeedParser.parse(source("gh-trending", kind = Kind.TRENDING_REPOS), xml, NOW).posts
+        assertEquals(listOf("agent-kit", "tool"), posts.map { it.title })
+        assertEquals("Tools\nBy a. One of today’s most starred projects on GitHub.", posts[0].excerpt)
+    }
+
+    @Test fun `only a project's latest release is news`() {
+        val posts = listOf(post("gh-x", "v1", 30, url = "https://github.com/x/x/releases/tag/1"), post("gh-x", "v2", 2, url = "https://github.com/x/x/releases/tag/2"))
+        assertEquals(listOf("v2"), FeedBuilder.news(posts, emptyList(), NOW).map { it.lead.title })
     }
 
     @Test fun `source ids are unique`() = assertEquals(Catalog.sources.size, Catalog.sources.map { it.id }.toSet().size)

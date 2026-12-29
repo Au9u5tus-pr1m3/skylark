@@ -1,5 +1,6 @@
 package com.prajwal.skylark.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -7,6 +8,7 @@ import androidx.room.PrimaryKey
 enum class Topic(val label: String, val isNews: Boolean) {
     TECH("Tech & AI", true),
     MARKETS("Markets", true),
+    LEARN("Learn", false),
     ART("Art", false),
     MUSIC("Music", false),
     ADVENTURE("Adventure", false),
@@ -14,7 +16,10 @@ enum class Topic(val label: String, val isNews: Boolean) {
 }
 
 enum class Kind {
-    RSS, YOUTUBE, PAPERS,
+    RSS, YOUTUBE, PAPERS, HACKER_NEWS,
+
+    /** Projects and models that people are taking to right now. */
+    TRENDING_REPOS, TRENDING_MODELS,
 
     /** Collections with no "newest": each refresh draws a few works at random. */
     ARTIC, CLEVELAND, MET, CONCERTS;
@@ -38,6 +43,7 @@ data class Source(
     val lastError: String? = null,
     val etag: String? = null,
     val lastModified: String? = null,
+    val icon: String? = null,
 )
 
 @Entity(tableName = "posts", indices = [Index("sourceId"), Index("publishedAt"), Index("savedAt")])
@@ -59,8 +65,15 @@ data class Post(
     val savedAt: Long? = null,
     /** The article page has already been checked for a missing picture or excerpt. */
     val enriched: Boolean = false,
+    /** The article page has been checked for a video. */
+    @ColumnInfo(defaultValue = "0") val looked: Boolean = false,
 ) {
-    val publisher get() = if (sourceId == "hn" || videoId != null) sourceId else url.substringAfter("://").substringBefore('/').removePrefix("www.")
+    val isYouTube get() = url.startsWith("https://www.youtube.com/watch")
+    val host get() = url.substringAfter("://").substringBefore('/').removePrefix("www.")
+    val publisher get() = if (sourceId == "hn" || isYouTube) sourceId else host
+
+    /** There is a page to read, beyond what the post itself shows or plays. */
+    val hasArticle get() = !isYouTube && concertId == null
 }
 
 /** Kept apart from posts so that a post deleted to save space still counts as seen if it is fetched again. */

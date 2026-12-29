@@ -6,6 +6,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -21,6 +22,8 @@ class NotModified : IOException()
 
 class Net(base: OkHttpClient = OkHttpClient()) {
     val client: OkHttpClient = base.newBuilder()
+        // YouTube alone is fifty-odd requests, and it answers them side by side.
+        .dispatcher(Dispatcher().apply { maxRequestsPerHost = 12 })
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).callTimeout(25, TimeUnit.SECONDS)
         .addInterceptor { c ->
             val r = c.request()
@@ -36,7 +39,7 @@ class Net(base: OkHttpClient = OkHttpClient()) {
         return withContext(Dispatchers.IO) {
             res.use {
                 if (it.code == 304) throw NotModified()
-                if (!it.isSuccessful) throw IOException("The site answered ${it.code}")
+                if (!it.isSuccessful) throw IOException(when (it.code) { 401, 403 -> "the site refused (${it.code})"; 404, 410 -> "the page is gone (${it.code})"; 429 -> "the site is busy (429). It will try again later"; else -> "the site is having problems (${it.code})" })
                 val source = it.body.source()
                 source.request(maxBytes)
                 val bytes = source.buffer.readByteArray(minOf(source.buffer.size, maxBytes))

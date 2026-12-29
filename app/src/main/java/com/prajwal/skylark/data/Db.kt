@@ -6,6 +6,8 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -19,8 +21,8 @@ interface SourceDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun add(sources: List<Source>)
 
-    @Query("UPDATE sources SET name = :name, topic = :topic, kind = :kind, url = :url, official = :official, note = :note WHERE id = :id AND builtIn = 1")
-    suspend fun refreshBuiltIn(id: String, name: String, topic: Topic, kind: Kind, url: String, official: Boolean, note: String?)
+    @Query("UPDATE sources SET name = :name, topic = :topic, kind = :kind, url = :url, official = :official, note = :note, icon = :icon WHERE id = :id AND builtIn = 1")
+    suspend fun refreshBuiltIn(id: String, name: String, topic: Topic, kind: Kind, url: String, official: Boolean, note: String?, icon: String?)
 
     @Query("DELETE FROM sources WHERE builtIn = 1 AND id NOT IN (:keep)")
     suspend fun dropRetired(keep: List<String>)
@@ -55,6 +57,9 @@ interface PostDao {
     @Query("UPDATE posts SET image = :image, excerpt = :excerpt, enriched = 1 WHERE id = :id")
     suspend fun enrich(id: String, image: String?, excerpt: String)
 
+    @Query("UPDATE posts SET videoId = :videoId, looked = 1 WHERE id = :id")
+    suspend fun looked(id: String, videoId: String?)
+
     @Query("SELECT postId FROM seen")
     suspend fun seenIds(): List<String>
 
@@ -73,8 +78,18 @@ interface PostDao {
     suspend fun prune(cutoff: Long)
 }
 
-@Database(entities = [Source::class, Post::class, Seen::class], version = 1, exportSchema = false)
+@Database(entities = [Source::class, Post::class, Seen::class], version = 2, exportSchema = false)
 abstract class Db : RoomDatabase() {
     abstract fun sources(): SourceDao
     abstract fun posts(): PostDao
+
+    companion object {
+        /** From 0.1: source icons, and whether an article has been checked for a video. Saved posts carry over untouched. */
+        val FROM_1_TO_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE sources ADD COLUMN icon TEXT")
+                db.execSQL("ALTER TABLE posts ADD COLUMN looked INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+    }
 }

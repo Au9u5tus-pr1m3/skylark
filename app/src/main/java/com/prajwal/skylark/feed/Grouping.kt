@@ -32,7 +32,7 @@ object Grouping {
 
     fun group(posts: List<Post>, official: Set<String> = emptySet()): List<Story> {
         val headlines = Similarity(posts.associate { it.id to tokens(it.title) })
-        val full = Similarity(posts.associate { it.id to tokens(it.title + " " + if (it.sourceId == "hn") "" else it.excerpt) })
+        val full = Similarity(posts.associate { it.id to tokens(it.title + " " + if (it.sourceId == "hn" || it.sourceId.endsWith("-trending")) "" else it.excerpt) })
         val url = posts.associate { it.id to canonicalUrl(it.url) }
 
         fun same(a: Post, b: Post): Boolean {
