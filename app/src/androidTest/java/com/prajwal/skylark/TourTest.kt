@@ -20,10 +20,13 @@ class TourTest {
     private val ui = InstrumentationRegistry.getInstrumentation()
 
     private fun shot(name: String, wait: Long = 2500) {
-        Thread.sleep(wait)
+        settle(wait)
         val dir = File(ui.targetContext.getExternalFilesDir(null), "shots").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { ui.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+
+    /** The test clock only draws new frames when asked, so sleeping alone would leave the screen as it was. */
+    private fun settle(ms: Long) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { rule.waitForIdle(); Thread.sleep(100) } }
 
     private fun back() { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() } }
     private fun feed() = rule.onAllNodesWithTag("feed").let { all -> all[all.fetchSemanticsNodes().indices.first { all[it].isDisplayed() }] }
@@ -43,15 +46,16 @@ class TourTest {
         // Open an article in the reader.
         rule.onNodeWithText("Home").performClick()
         rule.onNodeWithText("Tech & AI").performClick()
-        Thread.sleep(3000)
+        settle(3000)
         rule.onAllNodesWithContentDescription("Share")[0].assertExists()
         feed().performTouchInput { click(center.copy(y = height * .22f)) }
+        rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Close").fetchSemanticsNodes().isNotEmpty() }
         shot("3-reader", 14_000)
         back(); shot("4-back", 1500)
 
         // Play a video inside the feed.
         rule.onNodeWithText("Music").performScrollTo().performClick()
-        Thread.sleep(2000)
+        settle(2000)
         val video = SemanticsMatcher("plays a video") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Play video" }
         feed().performScrollToNode(video)
         shot("5-music")
