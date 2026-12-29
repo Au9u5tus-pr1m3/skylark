@@ -12,15 +12,15 @@ jobs:
     env:
       VERSION_CODE: ${{ github.run_number }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 21 }
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Version
         run: echo "VERSION_NAME=$([ "${GITHUB_REF_TYPE}" = tag ] && echo "${GITHUB_REF_NAME#v}" || echo "0.0.${GITHUB_RUN_NUMBER}")" >> "$GITHUB_ENV"
       - run: ./gradlew testDebugUnitTest assembleRelease
       - run: mv app/build/outputs/apk/release/app-release.apk skylark-${VERSION_NAME}.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: skylark-apk, path: "skylark-*.apk" }
       - name: Publish release
         if: github.ref_type == 'tag'
@@ -31,10 +31,10 @@ jobs:
     runs-on: ubuntu-latest
     if: github.ref_type == 'branch'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 21 }
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Allow hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -48,12 +48,12 @@ jobs:
           profile: pixel_7
           disable-animations: true
           script: bash tools/tour.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: tour, path: shots }
       - name: Keep the pictures on a branch
         if: always()
         run: |
-          cd shots && git init -q -b ci-shots && git add -A
+          cd shots && git init -q --object-format="$(git -C .. rev-parse --show-object-format)" -b ci-shots && git add -A
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Tour ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}" ci-shots
