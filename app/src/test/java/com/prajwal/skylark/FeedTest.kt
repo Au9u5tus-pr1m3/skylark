@@ -1,0 +1,122 @@
+package com.prajwal.skylark
+
+import com.prajwal.skylark.data.*
+import com.prajwal.skylark.feed.*
+import org.junit.Assert.*
+import org.junit.Test
+
+private const val H = 3_600_000L
+private const val NOW = 1_798_578_000_000L // 29 Dec 2026, 21:00 UTC
+
+private fun post(source: String, title: String, hoursAgo: Number = 1, topic: Topic = Topic.TECH, url: String = "https://$source.com/${title.hashCode()}", image: String? = null) =
+    Post(postId(source, url), source, source, topic, title, "", url, image, publishedAt = NOW - (hoursAgo.toDouble() * H).toLong(), fetchedAt = NOW)
+
+private fun source(id: String, topic: Topic = Topic.TECH, kind: Kind = Kind.RSS, official: Boolean = false) =
+    Source(id, id, topic, kind, "https://$id.com/feed", official = official)
+
+class FeedTest {
+    @Test fun `reads every date style the sources use`() {
+        val nine = 1_798_534_800_000L // 29 Dec 2026, 09:00 UTC
+        listOf(
+            "Tue, 29 Dec 2026 09:00:00 GMT", "Tue, 29 Dec 2026 09:00:00 +0000", "Tue, 29 Dec 2026 04:00:00 EST", "29 Dec 2026 09:00:00 +0000",
+            "2026-12-29T09:00:00Z", "2026-12-29T09:00:00.000Z", "2026-12-29T10:00:00+01:00", "2026-12-29 09:00:00", "Tuesday, December 29, 2026 - 09:00",
+        ).forEach { assertEquals(it, nine, parseDate(it)) }
+        assertNull(parseDate("last Tuesday"))
+    }
+
+    @Test fun `reads RSS with a CDATA date, tracking link and picture`() {
+        val xml = """<?xml version="1.0"?><rss xmlns:media="http://search.yahoo.com/mrss/"><channel><title>Site</title><item><title>A &amp; B</title>
+            <link>http://site.com/a?utm_source=rss</link><description><![CDATA[<p>First line.</p><p>The post A appeared first on Site.</p>]]></description>
+            <media:content url="http://site.com/small.jpg" width="100" medium="image"/><media:content url="http://site.com/big.jpg" width="900" medium="image"/>
+            <pubDate><![CDATA[Tue, 29 Dec 2026 09:00:00 GMT]]></pubDate></item></channel></rss>"""
+        val p = FeedParser.parse(source("s"), xml, NOW).posts.single()
+        assertEquals("A & B", p.title)
+        assertEquals("First line.", p.excerpt)
+        assertEquals("https://site.com/big.jpg", p.image)
+        assertEquals("site.com/a", canonicalUrl(p.url))
+    }
+
+    @Test fun `an undated item is old, and a future one is now`() {
+        val xml = "<rss><channel><item><title>None</title><link>https://a.com/1</link></item><item><title>Next</title><link>https://a.com/2</link><pubDate>Fri, 01 Jan 2027 09:00:00 GMT</pubDate></item></channel></rss>"
+        val byTitle = FeedParser.parse(source("s"), xml, NOW).posts.associateBy { it.title }
+        assertEquals(0L, byTitle.getValue("None").publishedAt)
+        assertEquals(NOW, byTitle.getValue("Next").publishedAt)
+    }
+
+    @Test fun `reads a YouTube feed`() {
+        val xml = """<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/"><title>Videos</title><entry><id>yt:video:abcdefghijk</id>
+            <yt:videoId>abcdefghijk</yt:videoId><title>Live set</title><link rel="alternate" href="https://www.youtube.com/watch?v=abcdefghijk"/><published>2026-12-29T09:00:00+00:00</published>
+            <media:group><media:description>Recorded in Seattle.
+https://shop.example.com</media:description></media:group></entry></feed>"""
+        val p = FeedParser.parse(source("s", Topic.MUSIC, Kind.YOUTUBE), xml, NOW).posts.single()
+        assertEquals("abcdefghijk", p.videoId)
+        assertEquals("Recorded in Seattle.", p.excerpt)
+    }
+
+    @Test fun `rejects a web page pretending to be a feed`() {
+        assertThrows(IllegalArgumentException::class.java) { FeedParser.parse(source("s"), "<!doctype html><html><body>Blocked</body></html>", NOW) }
+    }
+
+    @Test fun `groups the same story and leads with the official source`() {
+        val posts = listOf(
+            post("techcrunch", "OpenAI launches Atlas 3 browser for Android phones", 5), post("verge", "OpenAI’s Atlas 3 browser arrives on Android", 4),
+            post("openai", "Introducing Atlas 3 for Android", 6), post("ars", "SpaceX delays Starship launch again", 4),
+        )
+        val stories = Grouping.group(posts, setOf("openai"))
+        assertEquals(2, stories.size)
+        val atlas = stories.first { it.all.size == 3 }
+        assertEquals("openai", atlas.lead.sourceId)
+    }
+
+    @Test fun `does not group different news about one company, or the same site twice`() {
+        assertEquals(2, Grouping.group(listOf(post("a", "Apple raises prices of Mac laptops in India"), post("b", "Apple sued over App Store fees in Texas"))).size)
+        assertEquals(2, Grouping.group(listOf(post("a", "Apple raises prices of Mac laptops"), post("a", "Apple raises prices of Mac laptops again"))).size)
+    }
+
+    @Test fun `groups a Hacker News post with the article it links to`() {
+        val link = "https://blog.com/thing"
+        val s = Grouping.group(listOf(post("hn", "Thing", 1, url = "$link/"), post("blog", "We built a thing", 2, url = "$link?utm_source=x"))).single()
+        assertEquals("blog", s.lead.sourceId)
+    }
+
+    @Test fun `each extra outlet is worth three hours`() {
+        val posts = listOf(post("a", "Quake strikes northern Chile coast tonight", 4), post("b", "Quake strikes northern Chile coast", 3.5), post("c", "Lone story about widgets", 2))
+        val news = FeedBuilder.news(posts, emptyList(), NOW)
+        assertEquals(2, news.first().outlets.size)
+    }
+
+    @Test fun `home gives one idea after three stories, then caught up, then only ideas`() {
+        val news = (1..7).map { post("n$it", "Entirely${it}x unique${it}y headline${it}z", it) }
+        val ideas = (1..6).map { post("i$it", "Idea $it", 500, Topic.entries[2 + it % 4]) }
+        val home = FeedBuilder.home(news + ideas, emptyList(), emptySet(), NOW, 1)
+        val shape = home.joinToString("") { if (it is FeedItem.Entry) if (it.story.lead.topic.isNews) "N" else "i" else "|" }
+        assertEquals("NNNiNNNiN|iiii", shape)
+        assertEquals(home.size, home.map { it.key }.toSet().size)
+    }
+
+    @Test fun `seen stories stay away, even when another outlet picks them up later`() {
+        val first = post("a", "Quake strikes northern Chile coast tonight", 4)
+        val later = post("b", "Quake strikes northern Chile coast", 1)
+        assertEquals(listOf(FeedItem.CaughtUp), FeedBuilder.home(listOf(first, later), emptyList(), setOf(first.id), NOW, 1))
+    }
+
+    @Test fun `two sections of one paper count as one outlet`() {
+        val posts = listOf(
+            post("guardian-tech", "Regulator fines chip maker over secret deal", url = "https://www.theguardian.com/t/1"),
+            post("guardian-business", "Regulator fines chip maker over secret deal", url = "https://www.theguardian.com/t/1"),
+        )
+        assertEquals(1, Grouping.group(posts).single().outlets.size)
+    }
+
+    @Test fun `news older than two days is left out`() {
+        assertTrue(FeedBuilder.news(listOf(post("a", "Old", 49)), emptyList(), NOW).isEmpty())
+    }
+
+    @Test fun `excerpts end cleanly`() {
+        val long = "Word ".repeat(100)
+        assertTrue(excerptOf(long).let { it.length <= 281 && it.endsWith("Word…") })
+        assertEquals("", excerptOf(""))
+    }
+
+    @Test fun `source ids are unique`() = assertEquals(Catalog.sources.size, Catalog.sources.map { it.id }.toSet().size)
+}
