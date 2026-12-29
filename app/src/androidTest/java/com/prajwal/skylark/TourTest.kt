@@ -1,6 +1,8 @@
 package com.prajwal.skylark
 
 import android.graphics.Bitmap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,7 +26,7 @@ class TourTest {
     }
 
     private fun back() { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() } }
-    private fun feed() = rule.onNode(hasTestTag("feed") and isDisplayed())
+    private fun feed() = rule.onAllNodesWithTag("feed").let { all -> all[all.fetchSemanticsNodes().indices.first { all[it].isDisplayed() }] }
 
     @Test fun tour() {
         rule.waitUntil(90_000) { rule.onAllNodesWithContentDescription("Share").fetchSemanticsNodes().isNotEmpty() }
@@ -50,9 +52,10 @@ class TourTest {
         // Play a video inside the feed.
         rule.onNodeWithText("Music").performScrollTo().performClick()
         Thread.sleep(2000)
-        feed().performScrollToNode(hasAnyDescendant(hasClickAction() and hasContentDescription("Play")) or hasContentDescription("Play"))
+        val video = SemanticsMatcher("plays a video") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Play video" }
+        feed().performScrollToNode(video)
         shot("5-music")
-        rule.onAllNodes(SemanticsMatcher("plays a video") { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)?.label == "Play video" })[0].performScrollTo().performClick()
+        rule.onAllNodes(video)[0].performClick()
         shot("6-video", 14_000)
 
         // Play a concert, which should bring up the mini player.
