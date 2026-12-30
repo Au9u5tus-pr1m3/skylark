@@ -26,6 +26,7 @@ import com.prajwal.skylark.data.Topic
 import com.prajwal.skylark.media.VideoStage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -134,6 +135,44 @@ class SwipeTest {
         feed.performTouchInput { swipe(Offset(width * .1f, height * .5f), Offset(width * .9f, height * .5f), durationMillis = 160) }
         rest()
         assertNull(stage.postId)
+    }
+
+    @Test fun `a swipe is understood even when a busy phone sees all of it at once`() {
+        startWithPlayer()
+        val root = compose.onRoot()
+        fun jump(by: Offset) { root.performTouchInput { down(Offset(centerX, stage.slot.center.y)); advanceEventTime(120); moveBy(by); advanceEventTime(8); up() }; rest() }
+        jump(Offset(60f, -760f))
+        assertEquals("up", 3, at)
+        compose.runOnUiThread { stage.pretendShowing() }
+        rest()
+        jump(Offset(-600f, 90f))
+        assertEquals("sideways, a little askew", 1, places.topics.currentPage)
+        assertEquals("t0", stage.postId)
+    }
+
+    @Test fun `a feed keeps its place while another part of the app is open`() {
+        var elsewhere by mutableStateOf(false)
+        val actions = PostActions({}, {}, {}, {}, {}, {}, {}, {}, {})
+        compose.setContent {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            sheet = androidx.compose.runtime.remember { SheetState(scope, false) {} }
+            places = rememberFeedPlaces()
+            val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+            SkylarkTheme { pages.SaveableStateProvider(elsewhere) { if (!elsewhere) Screen(actions) } }
+        }
+        rest()
+        fun go(topic: Int) { compose.runOnUiThread { CoroutineScope(Dispatchers.Main.immediate).launch { places.topics.scrollToPage(topic) } }; rest() }
+        go(1)
+        repeat(3) { feed.performTouchInput { swipeUp(durationMillis = 100) }; rest() }
+        assertEquals(3, at)
+        go(0)
+        feed.performTouchInput { swipeUp(durationMillis = 100) }; rest()
+        assertEquals(1, at)
+        elsewhere = true; rest()
+        elsewhere = false; rest()
+        assertEquals("Home", 1, at)
+        go(1)
+        assertEquals("the other topic", 3, at)
     }
 
     /** The feed with its player above it, resting on a post that has a video. A web page claims every touch and asks for no interruptions. */

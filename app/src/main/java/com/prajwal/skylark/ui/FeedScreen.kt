@@ -22,12 +22,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,12 +69,21 @@ val Topic?.icon get() = when (this) {
 /** Where each feed has got to, so that the bar can send one back to its start and the player can move with it. */
 @OptIn(ExperimentalMaterial3Api::class)
 class FeedPlaces(val topics: PagerState) {
-    internal val posts = mutableStateMapOf<Int, PagerState>()
-    internal val pulls = mutableStateMapOf<Int, PullToRefreshState>()
+    /** One feed. Its place in it is kept for as long as the edition lasts, wherever else in the app its reader goes meanwhile. */
+    internal class Feed(val edition: Int) {
+        var count by mutableIntStateOf(1)
+        val pager = PagerState { count }
+        val pull = PullToRefreshState()
+    }
+
+    private val known = HashMap<Int, Feed>()
+    internal val shown = mutableStateMapOf<Int, Feed>()
+
+    internal fun feed(number: Int, edition: Int) = known[number]?.takeIf { it.edition == edition } ?: Feed(edition).also { known[number] = it }
 
     /** The feed on screen just now, and how far it has been pulled down. */
-    val here get() = posts[topics.currentPage]
-    val pull get() = pulls[topics.currentPage]
+    val here get() = shown[topics.currentPage]?.pager
+    val pull get() = shown[topics.currentPage]?.pull
 
     /** A pulled feed stays down for a moment, to show that it was understood. */
     var held by mutableStateOf(false); private set
@@ -100,13 +108,6 @@ fun rememberFeedPlaces(): FeedPlaces {
     return remember { FeedPlaces(topics) }
 }
 
-/** Thumbs travel in arcs. Changing topic takes a clearly sideways swipe, so a flick up never does it by accident. */
-@Composable
-fun firmTouch(): ViewConfiguration {
-    val normal = LocalViewConfiguration.current
-    return remember(normal) { object : ViewConfiguration by normal { override val touchSlop get() = normal.touchSlop * 2.6f } }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedScreen(
@@ -115,18 +116,20 @@ fun FeedScreen(
 ) {
     val topics = places.topics
     val normal = LocalViewConfiguration.current
+    val firm = remember(normal) { object : ViewConfiguration by normal { override val touchSlop get() = normal.touchSlop * SIDEWAYS_SLOP } }
 
-    CompositionLocalProvider(LocalViewConfiguration provides firmTouch()) {
+    CompositionLocalProvider(LocalViewConfiguration provides firm) {
         HorizontalPager(topics, Modifier.fillMaxSize(), key = { it }) { number ->
             CompositionLocalProvider(LocalViewConfiguration provides normal) {
                 val topic = feeds[number]
                 val items = state.feeds?.get(topic)
                 val empty = items.orEmpty().none { it is FeedItem.Entry }
-                val shown by rememberUpdatedState(if (empty) emptyList() else items.orEmpty())
+                val shown = if (empty) emptyList() else items.orEmpty()
                 // A new edition starts every topic from the top, including ones not on screen just now.
-                val posts = key(state.edition) { rememberPagerState { shown.size.coerceAtLeast(1) } }
-                val pull = rememberPullToRefreshState()
-                SideEffect { places.posts[number] = posts; places.pulls[number] = pull }
+                val feed = remember(places, state.edition) { places.feed(number, state.edition) }
+                feed.count = shown.size.coerceAtLeast(1)
+                SideEffect { places.shown[number] = feed }
+                val pull = feed.pull
                 val density = LocalDensity.current
                 val down = remember(pull, density) { { with(density) { pull.distanceFraction * PULL.toPx() } } }
                 PullToRefreshBox(
@@ -138,7 +141,7 @@ fun FeedScreen(
                     val page = Modifier.fillMaxSize().graphicsLayer { translationY = down() }
                     if (empty) Column(page.verticalScroll(rememberScrollState())) { Box(Modifier.fillScreen()) { Waiting(state, reel.room, onSources) } }
                     else PostPager(
-                        shown, posts, active && topics.settledPage == number && !topics.isScrollInProgress || active && topics.currentPage == number && reel.stage.postId != null, reel, page,
+                        shown, feed.pager, active && topics.settledPage == number && !topics.isScrollInProgress || active && topics.currentPage == number && reel.stage.postId != null, reel, page,
                         sideways = { (number - topics.currentPage - topics.currentPageOffsetFraction) * topics.layoutInfo.pageSize },
                         down = down, onSeen = { onSeen(topic, it) }, onNearEnd = { onNearEnd(topic) }, onLook = onLook,
                     ) { CaughtUp(topic, reel.room) }

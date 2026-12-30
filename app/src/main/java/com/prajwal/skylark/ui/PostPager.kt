@@ -3,9 +3,12 @@ package com.prajwal.skylark.ui
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.PagerDefaults
@@ -17,18 +20,29 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.prajwal.skylark.data.FeedItem
 import com.prajwal.skylark.data.Post
+import com.prajwal.skylark.media.TIMELINE_DP
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.round
@@ -38,9 +52,30 @@ private const val ENOUGH = .18f
 private const val ENOUGH_SIDEWAYS = .4f
 private val landing = spring<Float>(dampingRatio = 1f, stiffness = 420f)
 
+/** From this speed on, a drag is a flick. */
+private val FAST = 400.dp
+
+/** Thumbs travel in arcs. Changing topic takes a longer start than moving up or down, so that a flick up never does it by accident. */
+const val SIDEWAYS_SLOP = 2.6f
+
 /** A short flick is enough, and even the hardest one moves a single post. */
 @Composable
 private fun oneAtATime(pager: PagerState) = PagerDefaults.flingBehavior(pager, PagerSnapDistance.atMost(1), snapAnimationSpec = landing, snapPositionalThreshold = ENOUGH)
+
+/** Brings a drag that has been let go to rest: a flick is enough, or else having gone [enough] of the way. */
+private suspend fun ScrollScope.land(pager: PagerState, speed: Float, fast: Float, enough: Float) {
+    val at = pager.currentPage + pager.currentPageOffsetFraction
+    val from = pager.settledPage
+    val page = when {
+        speed > fast -> floor(at) + 1
+        speed < -fast -> ceil(at) - 1
+        at - from > enough -> floor(at) + 1
+        from - at > enough -> floor(at)
+        else -> round(at)
+    }.coerceIn(0f, pager.pageCount - 1f)
+    var done = 0f
+    AnimationState(0f, speed).animateTo((page - at) * pager.layoutInfo.pageSize, landing) { scrollBy(value - done); done = value }
+}
 
 /**
  * Lets a swipe that starts here move the feed as if it had started on the post. The video sits above the feed, not in
@@ -48,28 +83,58 @@ private fun oneAtATime(pager: PagerState) = PagerDefaults.flingBehavior(pager, P
  * very fast flick, and otherwise goes back to where it was, so the landing is worked out here by the same rules.
  */
 @Composable
-fun Modifier.movesFeed(pager: PagerState, way: Orientation = Orientation.Vertical): Modifier {
-    val fast = with(LocalDensity.current) { 400.dp.toPx() }
-    val enough = if (way == Orientation.Vertical) ENOUGH else ENOUGH_SIDEWAYS
-    val land = remember(pager, fast, enough) {
+fun Modifier.movesFeed(pager: PagerState): Modifier {
+    val fast = with(LocalDensity.current) { FAST.toPx() }
+    val fling = remember(pager, fast) {
         object : FlingBehavior {
-            override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
-                val at = pager.currentPage + pager.currentPageOffsetFraction
-                val from = pager.settledPage
-                val page = when {
-                    initialVelocity > fast -> floor(at) + 1
-                    initialVelocity < -fast -> ceil(at) - 1
-                    at - from > enough -> floor(at) + 1
-                    from - at > enough -> floor(at)
-                    else -> round(at)
-                }.coerceIn(0f, pager.pageCount - 1f)
-                var done = 0f
-                AnimationState(0f, initialVelocity).animateTo((page - at) * pager.layoutInfo.pageSize, landing) { scrollBy(value - done); done = value }
-                return 0f
-            }
+            override suspend fun ScrollScope.performFling(initialVelocity: Float): Float { land(pager, initialVelocity, fast, ENOUGH); return 0f }
         }
     }
-    return scrollable(pager, way, reverseDirection = true, flingBehavior = land)
+    return scrollable(pager, Orientation.Vertical, reverseDirection = true, flingBehavior = fling)
+}
+
+/**
+ * Lets a sideways swipe that starts here change topic. When a phone is busy, a whole swipe can arrive as one long step,
+ * and then whichever direction is asked first would have it. So this looks at each step before the feed does, and takes
+ * a swipe only when it is clearly sideways. The player's timeline, along the bottom, is left to the player.
+ */
+@Composable
+fun Modifier.changesTopic(topics: PagerState): Modifier {
+    val scope = rememberCoroutineScope()
+    return pointerInput(topics) {
+        awaitEachGesture {
+            val finger = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (finger.position.y > size.height - TIMELINE_DP.dp.toPx()) return@awaitEachGesture
+            val steps = Channel<Float>(Channel.UNLIMITED)
+            val speed = VelocityTracker()
+            var way = Offset.Zero
+            var mine = false
+            try {
+                while (true) {
+                    val now = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == finger.id } ?: break
+                    now.historical.forEach { speed.addPosition(it.uptimeMillis, way + it.position - now.previousPosition) }
+                    val step = now.positionChangeIgnoreConsumed()
+                    way += step
+                    speed.addPosition(now.uptimeMillis, way)
+                    if (mine) steps.trySend(step.x)
+                    else if (abs(way.x) > viewConfiguration.touchSlop * SIDEWAYS_SLOP && abs(way.x) > abs(way.y) * 1.5f) {
+                        mine = true
+                        steps.trySend(way.x)
+                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            topics.scroll(MutatePriority.UserInput) {
+                                for (x in steps) scrollBy(-x)
+                                land(topics, -speed.calculateVelocity().x, FAST.toPx(), ENOUGH_SIDEWAYS)
+                            }
+                        }
+                    }
+                    if (mine) now.consume()
+                    if (now.changedToUpIgnoreConsumed()) break
+                    // By the last look at a step, the feed may have taken it to be on its way up or down.
+                    if (!mine && awaitPointerEvent(PointerEventPass.Final).changes.any { it.id == finger.id && it.isConsumed }) break
+                }
+            } finally { steps.close() }
+        }
+    }
 }
 
 /**

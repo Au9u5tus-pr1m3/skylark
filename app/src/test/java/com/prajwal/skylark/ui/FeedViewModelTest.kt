@@ -87,6 +87,7 @@ class FeedViewModelTest {
         assertTrue(seen in vm.feed(null))
         vm.seen(Topic.SHORTS, listOf(seen))
         assertFalse(seen in vm.feed(null))
+        assertEquals("another takes its place", "NsNs", vm.feed(null).take(4).joinToString("") { if (it.isShort) "s" else if (it.isNews) "N" else "i" })
         assertTrue("it stays where it was seen, for swiping back", seen === vm.feed(Topic.SHORTS)[0])
 
         val short = vm.feed(null).first { it.isShort }

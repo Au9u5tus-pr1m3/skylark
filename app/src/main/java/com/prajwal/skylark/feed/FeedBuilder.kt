@@ -98,9 +98,15 @@ object FeedBuilder {
         return kept + new.filter { it.key !in have }
     }
 
-    /** Takes [seen] posts out of a feed, except among its first [shown], where its reader has already been. */
-    fun without(feed: List<FeedItem>, shown: Int, seen: Set<String>): List<FeedItem> =
-        feed.filterIndexed { i, item -> i < shown || item !is FeedItem.Entry || item.story.all.none { it.id in seen } }
+    /**
+     * Takes [seen] posts out of a feed, except among its first [shown], where its reader has already been. Later Shorts
+     * move up into the places of the ones taken out, so that there are as many of them ahead as before.
+     */
+    fun without(feed: List<FeedItem>, shown: Int, seen: Set<String>): List<FeedItem> {
+        val ahead = feed.drop(shown).filter { item -> item !is FeedItem.Entry || item.story.lead.isShort || item.story.all.none { it.id in seen } }
+        val shorts = ahead.filter { it is FeedItem.Entry && it.story.lead.isShort && it.key !in seen }.iterator()
+        return feed.take(shown) + ahead.mapNotNull { if (it is FeedItem.Entry && it.story.lead.isShort) (if (shorts.hasNext()) shorts.next() else null) else it }
+    }
 
     /**
      * A topic shows everything recent, seen or not, so a story can be found again. Shorts are the exception: there are

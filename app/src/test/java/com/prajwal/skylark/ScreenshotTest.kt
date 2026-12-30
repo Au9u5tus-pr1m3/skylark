@@ -77,23 +77,23 @@ class ScreenshotTest {
         val quiet = PostActions({}, {}, {}, {}, {}, {}, {}, {}, {})
         val stage = VideoStage(rule.activity, rule.activity)
         val sheet = SheetState(CoroutineScope(Dispatchers.Main), false) {}
-        val concert = home.first { it.lead.concertId != null }
+        val concert = home.firstOrNull { it.lead.concertId != null }
         fun reel(room: PaddingValues, now: NowPlaying? = null) = Reel(stage, sheet, quiet, setOf(home[1].lead.id), now, emptyMap(), room)
         fun post(name: String, story: Story?, dark: Boolean = true, fonts: Float = .86f) = story?.let { Scene(name, dark, fonts) { room -> PostPage(it, reel(room)) } }
         val scenes = listOfNotNull(
-            post("news", home.first { it.lead.image != null && it.lead.videoId == null && it.lead.topic.isNews && it.lead.excerpt.length > 120 }),
+            post("news", home.firstOrNull { it.lead.image != null && it.lead.videoId == null && it.lead.topic.isNews && it.lead.excerpt.length > 120 }),
             post("grouped", home.firstOrNull { it.outlets.size > 1 }),
-            post("video", film.first { it.sourceName == "Johnny Harris" }.let { Story(it) }),
-            post("short", shorts.first { it.lead.excerpt.length > 90 && it.lead.title.length in 60..90 }),
-            post("short-2", shorts.first { it.lead.sourceName == "Tate" }),
-            post("short-3", shorts.first { it.lead.sourceName == "Astrum" }),
-            post("short-light", shorts.first { it.lead.excerpt.length > 90 && it.lead.title.length < 40 }, dark = false),
-            post("art", home.first { it.lead.sourceId == "artic" || it.lead.sourceId == "met" }),
-            post("words", home.first { it.lead.sourceId == "hn" && it.lead.image == null }),
-            Scene("concert") { room -> PostPage(concert, reel(room, NowPlaying(concert.lead.concertId!!, concert.lead.title, "Happy Together", 1, 14, true, false))) },
+            post("video", film.firstOrNull { it.sourceName == "Johnny Harris" }?.let { Story(it) }),
+            post("short", shorts.firstOrNull { it.lead.excerpt.length > 90 && it.lead.title.length in 60..90 }),
+            post("short-2", shorts.firstOrNull { it.lead.sourceName == "Tate" }),
+            post("short-3", shorts.firstOrNull { it.lead.sourceName == "Astrum" }),
+            post("short-light", shorts.firstOrNull { it.lead.excerpt.length > 90 && it.lead.title.length < 40 }, dark = false),
+            post("art", home.firstOrNull { it.lead.sourceId == "artic" || it.lead.sourceId == "met" }),
+            post("words", home.firstOrNull { it.lead.sourceId == "hn" && it.lead.image == null }),
+            concert?.let { c -> Scene("concert") { room -> PostPage(c, reel(room, NowPlaying(c.lead.concertId!!, c.lead.title, "Happy Together", 1, 14, true, false))) } },
             post("repo", home.firstOrNull { it.lead.sourceId == "gh-trending" }),
-            post("news-light", home.filter { it.lead.image != null && it.lead.videoId == null && it.lead.topic.isNews }[3], dark = false),
-            post("art-light", home.last { it.lead.isArtwork && it.lead.sourceId != "cleveland" }, dark = false),
+            post("news-light", home.filter { it.lead.image != null && it.lead.videoId == null && it.lead.topic.isNews }.getOrNull(3), dark = false),
+            post("art-light", home.lastOrNull { it.lead.isArtwork && it.lead.sourceId != "cleveland" }, dark = false),
             Scene("saved") { room -> SavedScreen(home.take(9).map { it.lead }, room, 0, { _, _ -> }, {}) },
             Scene("sources") { room -> SourcesScreen(snap.sources.sortedWith(compareBy({ it.topic }, { it.name.lowercase() })), room, false, {}, { _, _ -> }, {}, { error("") }, {}) },
             Scene("sources-folder") { room -> SourcesScreen(snap.sources.sortedWith(compareBy({ it.topic }, { it.name.lowercase() })), room, false, {}, { _, _ -> }, {}, { error("") }, {}) },
@@ -102,7 +102,7 @@ class ScreenshotTest {
             Scene("caught-up") { room -> FeedScreen(FeedState(feeds = mapOf(null to listOf(FeedItem.CaughtUp, FeedItem.Entry(home[0])))), rememberFeedPlaces(), true, reel(room), {}, { _, _ -> }, {}, {}, {}) },
             Scene("first-launch") { room -> FeedScreen(FeedState(refreshing = true), rememberFeedPlaces(), true, reel(room), {}, { _, _ -> }, {}, {}, {}) },
             Scene("offline") { room -> FeedScreen(FeedState(feeds = emptyMap(), offline = true), rememberFeedPlaces(), true, reel(room), {}, { _, _ -> }, {}, {}, {}) },
-            post("big-text", home.first { it.lead.image != null && it.lead.excerpt.length > 200 }, fonts = 1.5f),
+            post("big-text", home.firstOrNull { it.lead.image != null && it.lead.excerpt.length > 200 }, fonts = 1.5f),
         ).let { all -> System.getProperty("shots")?.takeIf { it.isNotEmpty() }?.split(',')?.let { want -> all.filter { it.name in want } } ?: all }
 
         var now by mutableStateOf(scenes.first())

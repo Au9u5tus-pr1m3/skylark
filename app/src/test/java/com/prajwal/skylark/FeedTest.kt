@@ -138,6 +138,10 @@ https://shop.example.com</media:description></media:group></entry></feed>"""
         assertEquals(listOf("x"), FeedBuilder.carryOn(emptyList(), 2, feed("x")).names())
         val old = feed("a", "b", "c", "d")
         assertEquals("only what is still to come is taken out", listOf("a", "b", "d"), FeedBuilder.without(old, 2, setOf(old[0].key, old[2].key)).names())
+        // Shorts seen elsewhere leave no gaps.
+        val (s, t, u, v) = shorts("NASA", 4).map { FeedItem.Entry(Story(it)) }
+        val mixed = listOf(old[0], s, old[1], t, old[2], u, old[3], v)
+        assertEquals(listOf("a", "NASA 1", "b", "NASA 4", "c", "d"), FeedBuilder.without(mixed, 2, setOf(s.key, t.key, u.key)).names())
     }
 
     @Test fun `reads a channel's Shorts`() {

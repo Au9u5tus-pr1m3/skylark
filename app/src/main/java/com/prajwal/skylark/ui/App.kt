@@ -76,7 +76,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -288,8 +287,7 @@ internal fun Player(stage: VideoStage, sheet: SheetState, dock: Float, pager: Pa
         else -> Modifier
     }
     val slot = stage.slot
-    val normal = LocalViewConfiguration.current
-    CompositionLocalProvider(LocalViewConfiguration provides firmTouch()) { Box(
+    Box(
         // Until it has something to show it gets ready out of sight, behind the page.
         Modifier.zIndex(if (!stage.showing) OUT_OF_SIGHT else if (docked) OVER_ARTICLE else UNDER_BAR)
             .offset {
@@ -297,8 +295,9 @@ internal fun Player(stage: VideoStage, sheet: SheetState, dock: Float, pager: Pa
                 else lerp(slot.topLeft + stage.shift(), Offset(slot.left, dock), sheet.progress).round()
             }
             .then(with(LocalDensity.current) { Modifier.size(slot.width.toDp().coerceAtLeast(1.dp), slot.height.toDp().coerceAtLeast(1.dp)) })
-            .then(if (places != null && !docked) Modifier.movesFeed(places.topics, Orientation.Horizontal) else Modifier),
-    ) { CompositionLocalProvider(LocalViewConfiguration provides normal) { Box(Modifier.fillMaxSize().then(follow)) { key(frame) { AndroidView({ frame }, Modifier.fillMaxSize()) } } } } }
+            .then(if (places != null && !docked) Modifier.changesTopic(places.topics) else Modifier)
+            .then(follow),
+    ) { key(frame) { AndroidView({ frame }, Modifier.fillMaxSize()) } }
 }
 
 /** Short messages at the top: which topic this is just after changing it, new stories waiting, and being offline. */
