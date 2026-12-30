@@ -56,7 +56,6 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
@@ -426,10 +425,12 @@ private fun ReadHandle(post: Post, reel: Reel) {
                     // Only a slide upwards is for the article. Downwards still goes back a post.
                     val drag = awaitVerticalTouchSlopOrCancellation(down.id) { change, over -> if (over < 0) { change.consume(); start = over } } ?: return@awaitEachGesture
                     reel.actions.lift(now)
-                    val speed = VelocityTracker()
+                    val finger = Finger()
                     reel.sheet.drag(start)
-                    verticalDrag(drag.id) { speed.addPosition(it.uptimeMillis, it.position); reel.sheet.drag(it.positionChange().y); it.consume() }
-                    reel.sheet.settle(speed.calculateVelocity().y)
+                    verticalDrag(drag.id) { finger.moved(it); reel.sheet.drag(it.positionChange().y); it.consume() }
+                    // Holding still before letting go is not a throw.
+                    currentEvent.changes.find { it.id == drag.id }?.let(finger::moved)
+                    reel.sheet.settle(finger.speed.y)
                 }
             }
             .press("Read article") { reel.actions.read(now) }.frost(),

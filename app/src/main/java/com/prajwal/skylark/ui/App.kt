@@ -18,10 +18,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -302,7 +299,7 @@ internal fun Player(stage: VideoStage, sheet: SheetState, dock: Float, pager: Pa
     if (stage.fullScreen.active) BackHandler { stage.fullScreen.exit() }
     val docked by remember(sheet) { derivedStateOf { sheet.up } }
     val follow = when {
-        docked -> Modifier.draggable(rememberDraggableState { sheet.drag(it) }, Orientation.Vertical, onDragStopped = { sheet.settle(it) })
+        docked -> Modifier.slides(sheet)
         pager != null -> (places?.pull?.let { Modifier.pullToRefresh(places.held, it, onRefresh = places.onPulled(onRefresh)) } ?: Modifier).movesFeed(pager)
         else -> Modifier
     }

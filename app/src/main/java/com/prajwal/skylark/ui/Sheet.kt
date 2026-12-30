@@ -2,9 +2,15 @@ package com.prajwal.skylark.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -32,4 +38,11 @@ class SheetState(private val scope: CoroutineScope, open: Boolean, private val o
     fun settle(speed: Float) { if (speed < -500 || (speed < 500 && progress > (if (wasOpen) .8f else .2f))) open() else close() }
 
     private fun go(move: suspend () -> Unit) { scope.launch(start = CoroutineStart.UNDISPATCHED) { move() } }
+}
+
+/** Lets a finger take hold of the article here, to slide it up or down. */
+@Composable
+internal fun Modifier.slides(sheet: SheetState): Modifier {
+    val finger = remember { Finger() }
+    return watches(finger).draggable(rememberDraggableState { sheet.drag(it) }, Orientation.Vertical, onDragStopped = { sheet.settle(finger.speed.y) })
 }

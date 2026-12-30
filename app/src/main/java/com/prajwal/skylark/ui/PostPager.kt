@@ -30,7 +30,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -82,9 +81,12 @@ const val SIDEWAYS_SLOP = 2.6f
 @Composable
 private fun oneAtATime(pager: PagerState) = PagerDefaults.flingBehavior(pager, PagerSnapDistance.atMost(1), snapAnimationSpec = landing, snapPositionalThreshold = ENOUGH)
 
+/** Where a pager is, between its pages too. */
+private val PagerState.at get() = currentPage + currentPageOffsetFraction
+
 /** Brings a drag that has been let go to rest: a flick is enough, or else having gone [enough] of the way. */
 private suspend fun ScrollScope.land(pager: PagerState, speed: Float, fast: Float, enough: Float) {
-    val at = pager.currentPage + pager.currentPageOffsetFraction
+    val at = pager.at
     val from = pager.settledPage
     val page = when {
         speed > fast -> floor(at) + 1
@@ -93,8 +95,9 @@ private suspend fun ScrollScope.land(pager: PagerState, speed: Float, fast: Floa
         from - at > enough -> floor(at)
         else -> round(at)
     }.coerceIn(0f, pager.pageCount - 1f)
-    var done = 0f
-    AnimationState(0f, speed).animateTo((page - at) * pager.layoutInfo.pageSize, landing) { scrollBy(value - done); done = value }
+    val size = pager.layoutInfo.pageSize
+    // Each step is taken from where the pager really is. Thrown against its end, it won't have gone as far as it was asked to.
+    AnimationState(0f, speed).animateTo((page - at) * size, landing) { scrollBy(value - (pager.at - at) * size) }
 }
 
 /**
@@ -105,12 +108,13 @@ private suspend fun ScrollScope.land(pager: PagerState, speed: Float, fast: Floa
 @Composable
 fun Modifier.movesFeed(pager: PagerState): Modifier {
     val fast = with(LocalDensity.current) { FAST.toPx() }
+    val finger = remember { Finger() }
     val fling = remember(pager, fast) {
         object : FlingBehavior {
-            override suspend fun ScrollScope.performFling(initialVelocity: Float): Float { land(pager, initialVelocity, fast, ENOUGH); return 0f }
+            override suspend fun ScrollScope.performFling(initialVelocity: Float): Float { land(pager, -finger.speed.y, fast, ENOUGH); return 0f }
         }
     }
-    return scrollable(pager, Orientation.Vertical, reverseDirection = true, flingBehavior = fling)
+    return watches(finger).scrollable(pager, Orientation.Vertical, reverseDirection = true, flingBehavior = fling)
 }
 
 /**
@@ -123,34 +127,30 @@ fun Modifier.changesTopic(topics: PagerState): Modifier {
     val scope = rememberCoroutineScope()
     return pointerInput(topics) {
         awaitEachGesture {
-            val finger = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            if (finger.position.y > size.height - TIMELINE_DP.dp.toPx()) return@awaitEachGesture
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (down.position.y > size.height - TIMELINE_DP.dp.toPx()) return@awaitEachGesture
             val steps = Channel<Float>(Channel.UNLIMITED)
-            val speed = VelocityTracker()
-            var way = Offset.Zero
+            val finger = Finger()
             var mine = false
             try {
                 while (true) {
-                    val now = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == finger.id } ?: break
-                    now.historical.forEach { speed.addPosition(it.uptimeMillis, way + it.position - now.previousPosition) }
-                    val step = now.positionChangeIgnoreConsumed()
-                    way += step
-                    speed.addPosition(now.uptimeMillis, way)
-                    if (mine) steps.trySend(step.x)
+                    val now = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                    val way = finger.moved(now)
+                    if (mine) steps.trySend(now.positionChangeIgnoreConsumed().x)
                     else if (abs(way.x) > viewConfiguration.touchSlop * SIDEWAYS_SLOP && abs(way.x) > abs(way.y) * 1.5f) {
                         mine = true
                         steps.trySend(way.x)
                         scope.launch(start = CoroutineStart.UNDISPATCHED) {
                             topics.scroll(MutatePriority.UserInput) {
                                 for (x in steps) scrollBy(-x)
-                                land(topics, -speed.calculateVelocity().x, FAST.toPx(), ENOUGH_SIDEWAYS)
+                                land(topics, -finger.speed.x, FAST.toPx(), ENOUGH_SIDEWAYS)
                             }
                         }
                     }
                     if (mine) now.consume()
                     if (now.changedToUpIgnoreConsumed()) break
                     // By the last look at a step, the feed may have taken it to be on its way up or down.
-                    if (!mine && awaitPointerEvent(PointerEventPass.Final).changes.any { it.id == finger.id && it.isConsumed }) break
+                    if (!mine && awaitPointerEvent(PointerEventPass.Final).changes.any { it.id == down.id && it.isConsumed }) break
                 }
             } finally { steps.close() }
         }

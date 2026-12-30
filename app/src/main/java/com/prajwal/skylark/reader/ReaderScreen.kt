@@ -6,9 +6,6 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +57,7 @@ import com.prajwal.skylark.R
 import com.prajwal.skylark.reader.BlockRules.Companion.hostOf
 import com.prajwal.skylark.ui.FrostButton
 import com.prajwal.skylark.ui.SheetState
+import com.prajwal.skylark.ui.slides
 import kotlinx.coroutines.flow.first
 
 /**
@@ -96,7 +94,7 @@ fun ArticleSheet(
 
     val shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
     Column(modifier.shadow(24.dp, shape).clip(shape).background(MaterialTheme.colorScheme.background).testTag("article")) {
-        Column(Modifier.draggable(rememberDraggableState { sheet.drag(it) }, Orientation.Vertical, onDragStopped = { sheet.settle(it) })) {
+        Column(Modifier.slides(sheet)) {
             Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).size(38.dp, 5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .28f)))
             ReaderBar(page, hostOf(current).removePrefix("www."), title, saved, onToggleSaved) { sheet.close() }
         }

@@ -2,6 +2,10 @@ package com.prajwal.skylark.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -153,6 +157,98 @@ class SwipeTest {
         jump(Offset(-600f, 90f))
         assertEquals("sideways, a little askew", 1, places.topics.currentPage)
         assertEquals("t0", stage.postId)
+    }
+
+    /** A swipe as a phone hears of it when it can only draw every [gap] milliseconds: in bundles, each with all that the finger did since the last. */
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    private fun androidx.compose.ui.test.TouchInjectionScope.bundled(start: Offset, by: Offset, millis: Int, gap: Long) {
+        down(start)
+        val bundles = (millis / gap).toInt().coerceAtLeast(1)
+        val touches = (gap / 8).toInt()
+        repeat(bundles) {
+            val from = currentPosition(0)!!
+            updatePointerTo(0, from + by / bundles.toFloat())
+            moveWithHistory((1 until touches).map { (it - touches) * 8L }, (1 until touches).map { from + by * (it.toFloat() / touches / bundles) }, gap)
+        }
+        advanceEventTime(8)
+        up()
+    }
+
+    @Test fun `no swipe on the video is lost when the phone has fallen behind`() {
+        startWithPlayer()
+        val root = compose.onRoot()
+        val y = stage.slot.center.y
+        val lost = mutableListOf<String>()
+        for (gap in listOf(16L, 48L, 80L, 88L, 96L, 128L)) for (far in listOf(800f, 1200f)) for (millis in listOf(250, 350)) {
+            root.performTouchInput { bundled(Offset(centerX, y), Offset(0f, -far), millis, gap) }
+            rest()
+            if (at != 3) lost += "up $far in $millis, every $gap"
+            compose.runOnUiThread { CoroutineScope(Dispatchers.Main.immediate).launch { places.here!!.scrollToPage(3) } }
+            rest()
+            compose.runOnUiThread { stage.pretendShowing() }
+            rest()
+            root.performTouchInput { bundled(Offset(centerX, y), Offset(0f, far), millis, gap) }
+            rest()
+            if (at != 2) lost += "down $far in $millis, every $gap"
+            compose.runOnUiThread { CoroutineScope(Dispatchers.Main.immediate).launch { places.here!!.scrollToPage(2) } }
+            rest()
+            compose.runOnUiThread { stage.pretendShowing() }
+            rest()
+        }
+        assertEquals(emptyList<String>(), lost)
+    }
+
+    @Test fun `a long drag goes where it was going, though the video under the finger has gone`() {
+        startWithPlayer()
+        val root = compose.onRoot()
+        fun drag(from: Float, step: Float, steps: Int) { root.performTouchInput { down(Offset(centerX, from)); repeat(steps) { moveBy(Offset(0f, step), 16) }; up() }; rest() }
+        drag(stage.slot.center.y, -50f, 32)
+        assertEquals("up", 3, at)
+        compose.runOnUiThread { stage.pretendShowing() }
+        rest()
+        drag(stage.slot.center.y, 50f, 32)
+        assertEquals("down", 2, at)
+        assertEquals("h2", stage.postId)
+    }
+
+    @Test fun `thrown against its end, a feed stays exactly where it is`() {
+        state = FeedState(feeds = mapOf(null to listOf(short("s1", "aaaaaaaaaa1"), short("s2", "aaaaaaaaaa2")), beside to tech))
+        startWithPlayer()
+        val root = compose.onRoot()
+        val y = stage.slot.center.y
+        fun throwIt(by: Offset) { root.performTouchInput { swipe(Offset(centerX, y), Offset(centerX, y) + by, durationMillis = 90) }; rest(); compose.runOnUiThread { stage.pretendShowing() }; rest() }
+        throwIt(Offset(450f, 10f))
+        assertEquals("nothing before the first topic", 0f, places.topics.currentPage + places.topics.currentPageOffsetFraction)
+        assertEquals("s1", stage.postId)
+        throwIt(Offset(0f, -700f))
+        assertEquals("s2", stage.postId)
+        throwIt(Offset(0f, -700f))
+        assertEquals("nothing after the last post", 1f, places.here!!.currentPage + places.here!!.currentPageOffsetFraction)
+        assertEquals("s2", stage.postId)
+        assertEquals(0f, stage.shift().y)
+    }
+
+    @Test fun `an article is thrown shut or slid back, whatever the phone's pace`() {
+        lateinit var article: SheetState
+        compose.setContent {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            article = androidx.compose.runtime.remember { SheetState(scope, true) {}.apply { travel = 2000f } }
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().feelsEveryMove()) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.offset { androidx.compose.ui.unit.IntOffset(0, ((1f - article.progress) * 2000).toInt()) }.fillMaxWidth().height(80.dp).slides(article))
+            }
+        }
+        val root = compose.onRoot()
+        val start = Offset(300f, 100f)
+        for (gap in listOf(16L, 48L, 80L, 88L, 96L, 128L)) {
+            root.performTouchInput { bundled(start, Offset(0f, 330f), 250, gap) }
+            rest(); rest()
+            assertEquals("thrown, every $gap", 0f, article.progress)
+            compose.runOnUiThread { article.open() }
+            rest(); rest()
+            root.performTouchInput { bundled(start, Offset(0f, 330f), 1500, gap); }
+            rest(); rest()
+            assertEquals("slid down a little, every $gap", 1f, article.progress)
+        }
     }
 
     @Test fun `a feed keeps its place while another part of the app is open`() {

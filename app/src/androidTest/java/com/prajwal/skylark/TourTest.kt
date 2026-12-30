@@ -193,22 +193,24 @@ class TourTest {
         // A video moves along with the finger, which makes it easy to lose half of the finger's steps.
         soon { video().plays() }
         fun top() = player()?.let { w -> onMain { w.getLocationOnScreen(p) }; p[1] } ?: -1
-        val rest = top()
+        val rest = top(); val here = place()
         val moved = drag(.5, middle + .1, -8, 30) { top() - rest }
         check("the video keeps up with the finger: $moved of -240", moved in -240..-210)
-        check("and falls back", soon { top() == rest } && place() == 2)
+        check("and falls back", soon { top() == rest } && place() == here)
 
         // Flick after flick, as anyone would.
         var most = 0
         val steps = (0..9).map { n -> val from = place(); swipe(.5, middle + .1, .54, middle - .15, 90 + 12 * n, 500); most = maxOf(most, playing()); soon(6) { place() == from + 1 }; most = maxOf(most, playing()); place() - from }
         check("ten flicks, ten Shorts: $steps", steps.all { it == 1 } && !full())
         check("and never two playing at once", most <= 1)
+        val there = place()
         swipe(.5, middle - .15, .48, middle + .2, 150)
-        check("and down goes back", soon { place() == 11 && video().plays() }); shot("41-short-again")
+        check("and down goes back", soon { place() == there - 1 && video().plays() }); shot("41-short-again")
 
-        soon { video().optDouble("at") > 4 }
+        soon { video().optDouble("at") > 9 }
         player()?.ask("(player.end(), '{}')")
-        check("it starts over when it ends: ${video()}", soon(8) { video().let { it.plays() && it.optDouble("at") < 3 } })
+        val over = soon { video().let { it.plays() && it.optDouble("at") < 8 } }
+        check("it starts over when it ends: ${video()}", over)
 
         // Out of the app and back.
         shell("input keyevent 3")
@@ -249,6 +251,10 @@ class TourTest {
         for (i in 0..6) { if (postInView()?.isShort == true) break; next() }
         soon { video().plays() }; shot("43-short-in-for-you")
         check("a Short in For you plays too", postInView()?.isShort == true && video().let { it.plays() && it.optInt("seen") == 360 })
+        fun left() = player()?.let { w -> onMain { w.getLocationOnScreen(p) }; p[0] } ?: -1
+        val side = left()
+        swipe(.25, middle, .8, middle + .01, 110)
+        check("a flick towards nothing leaves it exactly where it was: $side", side > 0 && soon(5) { left() == side } && find("Topics. Showing For you") != null)
         check("saves", tap("Save") && await("Remove from saved") != null)
         tap("Saved"); shot("44-saved-short")
         tap(size.x / 2, await("Remove from saved")!!.box.centerY())
