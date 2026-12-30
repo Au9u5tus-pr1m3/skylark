@@ -172,6 +172,8 @@ https://shop.example.com</media:description></media:group></entry></feed>"""
 
     @Test fun `tidies a cut-off excerpt and a text in two languages`() {
         assertEquals("The capital awaits the likes of the Tour…", excerptOf("<p>The capital awaits the likes of the Tour [&#8230;]</p>"))
+        assertEquals("According to figures from the bank.", excerptOf("<p>According to figures from the bank. [&#8230;]</p>"))
+        assertEquals("The proofs kept coming.", excerptOf("<p>The proofs kept coming.</p><p>The post The Year in Proofs first appeared on A Magazine</p>"))
         assertEquals("A Portuguese ship nears Nagasaki.", inOurAlphabet("<p>&lt;BIG&gt;一隻の巨大なポルトガルの商船が、船員を満載し、今にも長崎港に入ろうとしている。&lt;/BIG&gt;</p><p>A Portuguese ship nears Nagasaki.</p>"))
         assertEquals("Café, Müller & naïve art", inOurAlphabet("Café, Müller &amp; naïve art"))
     }

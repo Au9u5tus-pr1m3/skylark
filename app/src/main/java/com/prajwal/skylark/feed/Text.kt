@@ -22,8 +22,8 @@ fun excerptOf(html: String, max: Int = 420): String {
     // A standfirst often has no full stop, and would run straight into the paragraph after it.
     body.select("p").filter { it.nextElementSibling() != null && it.text().lastOrNull()?.isLetterOrDigit() == true }.forEach { it.appendText(".") }
     val text = body.text()
-        .replace(Regex("""\s*(The post .{0,300} appeared first on .{0,80}|Continue reading\.*|Read more\.*|Read the full (story|article).{0,60})\s*$""", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("""\s*\[\s*(…|\.\.\.)\s*]\s*$"""), "…").trim()
+        .replace(Regex("""\s*(The post .{0,300} (appeared first|first appeared) on .{0,80}|Continue reading\.*|Read more\.*|Read the full (story|article).{0,60})\s*$""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""(?<=[.!?…])\s*\[\s*(…|\.\.\.)\s*]\s*$"""), "").replace(Regex("""\s*\[\s*(…|\.\.\.)\s*]\s*$"""), "…").trim()
     if (text.length <= max) return text
     val cut = text.substring(0, max)
     val sentence = cut.lastIndexOfAny(charArrayOf('.', '!', '?')).takeIf { it > max / 2 && (it + 1 == cut.length || cut[it + 1] == ' ') }

@@ -36,6 +36,7 @@ class TourTest {
     private fun webs() = onMain { app.window.decorView.webViews() }
     private fun player() = webs().firstOrNull { it.video().optString("id") != "" }
     private fun video(): JSONObject = player()?.video() ?: JSONObject().put("none", true)
+    private fun full() = player()?.ask("JSON.stringify({ full: !!document.fullscreenElement })")?.optBoolean("full") == true
     private fun JSONObject.plays() = !optBoolean("none") && !optBoolean("paused", true)
     private fun home(): List<Post> = vm.state.value.feeds!![null]!!.filterIsInstance<FeedItem.Entry>().map { it.story.lead }
     private fun postInView(): Post? { val seen = screen().map { it.words }.toSet(); return home().firstOrNull { it.title in seen } }
@@ -56,19 +57,27 @@ class TourTest {
         check("a video plays by itself", v.plays() && v.optDouble("at") > .3)
         check("and can be seen: ${v.opt("width")} by ${v.opt("height")}", v.optDouble("height") > 200 && v.optInt("seen") == 640)
         check("with sound, as the phone isn't on silent", !v.optBoolean("muted", true))
-        val before = v.optString("id")
-        val watched = screen().map { it.words }
 
-        // A swipe that starts on the video itself.
-        val p = IntArray(2); player()?.let { w -> onMain { w.getLocationOnScreen(p) } }
-        val middle = (p[1] + v.optDouble("height", 0.0) * 1.3) / size.y
-        note("player at ${p.toList()}, swiping from $middle")
-        swipe(.5, middle, .5, middle - .3)
-        val moved = soon { video().let { it.optString("id") != before && it.plays() } }
-        shot("06-swiped-from-video"); v = video(); note("next: $v, showing ${screen().map { it.words }.filter { it !in watched }.take(4)}")
-        check("swiping from the video moves on to the next one", moved)
         check("sound turns off", tap("Turn sound off") && soon { video().optBoolean("muted") })
         check("and on again", tap("Turn sound on") && soon { !video().optBoolean("muted", true) })
+
+        // Full screen and back. In the stand-in a tap does it; YouTube has a button.
+        val p = IntArray(2); player()?.let { w -> onMain { w.getLocationOnScreen(p) } }
+        val middle = (p[1] + v.optDouble("height", 0.0) * onMain { app.resources.displayMetrics.density } / 2) / size.y
+        tap(size.x / 2, (size.y * middle).toInt())
+        check("a touch reaches the video, and it fills the screen", soon { full() }); shot("06-full-screen")
+        back(); check("back leaves full screen, not the topic", soon { !full() } && await("Topics. Showing Learn") != null)
+        check("still playing", soon { video().plays() })
+
+        // A swipe that starts on the video itself, slowly and then quickly.
+        for ((speed, ms) in listOf("slow" to 900, "quick" to 200)) {
+            for (i in 0..8) { if (video().plays()) break; next(); Thread.sleep(1500) }
+            val before = video().optString("id"); val was = top()
+            swipe(.5, middle, .5, middle - .3, ms)
+            check("a $speed swipe from the video moves on", soon { top().let { it.isNotEmpty() && it != was } })
+            check("and that video stops", soon { video().let { !it.plays() || it.optString("id") != before } })
+        }
+        shot("06-swiped-from-video")
 
         // Back home, to a news post with a video in it.
         back()

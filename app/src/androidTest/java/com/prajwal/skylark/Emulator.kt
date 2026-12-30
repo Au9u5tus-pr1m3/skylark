@@ -122,6 +122,7 @@ fun useStandInVideo() {
           me.playVideo = function () { v.play(); }; me.pauseVideo = function () { v.pause(); };
           me.mute = function () { v.muted = true; }; me.unMute = function () { v.muted = false; };
           v.muted = !!o.playerVars.mute;
+          v.onclick = function () { if (document.fullscreenElement) document.exitFullscreen(); else v.requestFullscreen(); };
           setTimeout(function () { o.events.onReady(); if (o.playerVars.autoplay) v.play(); }, 200);
         } };
         onYouTubeIframeAPIReady();
