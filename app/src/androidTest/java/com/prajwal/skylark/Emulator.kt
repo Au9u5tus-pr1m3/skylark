@@ -45,7 +45,11 @@ fun screen(): List<Item> {
         for (i in 0 until n.childCount) walk(n.getChild(i))
     }
     walk(ui.uiAutomation.rootInActiveWindow)
-    return out
+    // Something else on a slow machine has stopped answering, and Android says so on top of everything.
+    val closeIt = out.firstOrNull { it.words == "Close app" } ?: return out
+    shell("input tap ${closeIt.box.centerX()} ${closeIt.box.centerY()}")
+    Thread.sleep(1200)
+    return screen()
 }
 
 fun find(words: String): Item? = screen().lastOrNull { it.words == words || (words.endsWith('…') && it.words.startsWith(words.dropLast(1))) }

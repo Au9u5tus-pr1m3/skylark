@@ -327,7 +327,7 @@ internal fun playerPage(videoId: String, quiet: Boolean): String {
  * Lets a swipe up or down that starts on the video move the feed, while a sideways drag, as when seeking, stays with
  * the player. A page may only claim a gesture once its direction is known.
  */
-private class SwipeThrough(context: Context) : FrameLayout(context) {
+internal open class SwipeThrough(context: Context) : FrameLayout(context) {
     private val enough = ViewConfiguration.get(context).scaledTouchSlop / 2f
     private var x = 0f
     private var y = 0f
