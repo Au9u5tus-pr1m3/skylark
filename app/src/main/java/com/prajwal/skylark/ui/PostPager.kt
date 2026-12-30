@@ -1,6 +1,12 @@
 package com.prajwal.skylark.ui
 
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerSnapDistance
@@ -15,18 +21,54 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import com.prajwal.skylark.data.FeedItem
 import com.prajwal.skylark.data.Post
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.round
+
+/** How far a slow drag has to go to count as meant, as part of the screen. */
+private const val ENOUGH = .18f
+private val landing = spring<Float>(dampingRatio = 1f, stiffness = 420f)
 
 /** A short flick is enough, and even the hardest one moves a single post. */
 @Composable
-fun oneAtATime(pager: PagerState) = PagerDefaults.flingBehavior(
-    pager, PagerSnapDistance.atMost(1), snapAnimationSpec = spring(dampingRatio = 1f, stiffness = 420f), snapPositionalThreshold = .18f,
-)
+private fun oneAtATime(pager: PagerState) = PagerDefaults.flingBehavior(pager, PagerSnapDistance.atMost(1), snapAnimationSpec = landing, snapPositionalThreshold = ENOUGH)
+
+/**
+ * Lets a swipe that starts here move the feed as if it had started on the post. The video sits above the feed, not in
+ * it, and a pager decides where a drag should land from touches it has seen begin. For any others it trusts only a
+ * very fast flick, and otherwise goes back to where it was, so the landing is worked out here by the same rules.
+ */
+@Composable
+fun Modifier.movesFeed(pager: PagerState): Modifier {
+    val fast = with(LocalDensity.current) { 400.dp.toPx() }
+    val land = remember(pager, fast) {
+        object : FlingBehavior {
+            override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+                val at = pager.currentPage + pager.currentPageOffsetFraction
+                val from = pager.settledPage
+                val page = when {
+                    initialVelocity > fast -> floor(at) + 1
+                    initialVelocity < -fast -> ceil(at) - 1
+                    at - from > ENOUGH -> floor(at) + 1
+                    from - at > ENOUGH -> floor(at)
+                    else -> round(at)
+                }.coerceIn(0f, pager.pageCount - 1f)
+                var done = 0f
+                AnimationState(0f, initialVelocity).animateTo((page - at) * pager.layoutInfo.pageSize, landing) { scrollBy(value - done); done = value }
+                return 0f
+            }
+        }
+    }
+    return scrollable(pager, Orientation.Vertical, reverseDirection = true, flingBehavior = land)
+}
 
 /**
  * Posts, one to a screen. While it is the page being looked at, it also runs the video player: a post's video starts

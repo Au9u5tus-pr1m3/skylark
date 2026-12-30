@@ -23,7 +23,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -271,7 +270,7 @@ internal fun Player(stage: VideoStage, sheet: SheetState, dock: Float, pager: Pa
     val docked by remember(sheet) { derivedStateOf { sheet.up } }
     val follow = when {
         docked -> Modifier.draggable(rememberDraggableState { sheet.drag(it) }, Orientation.Vertical, onDragStopped = { sheet.settle(it) })
-        pager != null -> Modifier.scrollable(pager, Orientation.Vertical, reverseDirection = true, flingBehavior = oneAtATime(pager))
+        pager != null -> Modifier.movesFeed(pager)
         else -> Modifier
     }
     val slot = stage.slot

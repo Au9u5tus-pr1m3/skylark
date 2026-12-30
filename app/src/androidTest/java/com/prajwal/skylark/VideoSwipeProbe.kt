@@ -9,8 +9,6 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.prajwal.skylark.media.SwipeThrough
-import com.prajwal.skylark.ui.oneAtATime
+import com.prajwal.skylark.ui.movesFeed
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -55,8 +53,8 @@ class VideoSwipeProbe {
                 Box(Modifier.fillMaxSize().pointerInput(Unit) {
                     awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Final); val c = e.changes.first(); log.append(" [${if (c.pressed) "" else "up "}${c.position.y.toInt()}${if (c.isConsumed) "*" else ""}]") } }
                 }) {
-                    VerticalPager(pager, Modifier.fillMaxSize(), flingBehavior = oneAtATime(pager)) { Box(Modifier.fillMaxSize().background(if (it % 2 == 0) Color.LightGray else Color.Gray)) }
-                    Box(Modifier.offset(y = 190.dp).fillMaxWidth().height(232.dp).scrollable(pager, Orientation.Vertical, reverseDirection = true, flingBehavior = oneAtATime(pager))) { AndroidView({ view }, Modifier.fillMaxSize()) }
+                    VerticalPager(pager, Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize().background(if (it % 2 == 0) Color.LightGray else Color.Gray)) }
+                    Box(Modifier.offset(y = 190.dp).fillMaxWidth().height(232.dp).movesFeed(pager)) { AndroidView({ view }, Modifier.fillMaxSize()) }
                 }
             }
         }

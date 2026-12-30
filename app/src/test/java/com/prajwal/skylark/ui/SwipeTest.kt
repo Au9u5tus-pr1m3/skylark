@@ -160,9 +160,20 @@ class SwipeTest {
         assertEquals("sideways, as when seeking, stays with the player", listOf(0, 2, 1), touches.distinct())
         assertEquals("h2", stage.postId)
         touches.clear()
-        root.performTouchInput { swipe(Offset(centerX, y), Offset(centerX, y - 700f), durationMillis = 140) }
-        rest()
-        assertEquals("after $touches", "h3", stage.postId)
+        fun drag(by: Float, ms: Long) { root.performTouchInput { swipe(Offset(centerX, y), Offset(centerX, y + by), durationMillis = ms) }; rest() }
+        drag(-700f, 140)
+        assertEquals("a flick, after $touches", 3, at)
+        drag(700f, 140)
+        assertEquals("and back", 2, at)
+        drag(-700f, 1800)
+        assertEquals("a slow drag, let go a quarter of the way", 3, at)
+        drag(700f, 1800)
+        assertEquals("and back", 2, at)
+        drag(-250f, 1500)
+        assertEquals("a small nudge falls back", 2, at)
+        drag(-1400f, 60)
+        assertEquals("the hardest flick is still one post", 3, at)
+        assertEquals("h3", stage.postId)
     }
 
     @Test fun `flicking past does not count as seen`() {
