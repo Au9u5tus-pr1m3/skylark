@@ -55,7 +55,8 @@ class PretendApp : SkylarkApp() {
             Response.Builder().request(c.request()).protocol(Protocol.HTTP_1_1).code(if (body == null) 404 else 200).message("").body((body ?: "").toResponseBody()).build()
         }.build())
     }
-    override val repository by lazy { Repository(Room.inMemoryDatabaseBuilder(this, Db::class.java).build(), net, archives, clock = { time }) }
+    val db by lazy { Room.inMemoryDatabaseBuilder(this, Db::class.java).build() }
+    override val repository by lazy { Repository(db, net, archives, clock = { time }) }
 }
 
 /** What becomes of the feeds while they are being read. */
@@ -248,7 +249,11 @@ class FeedViewModelTest {
         // Everything was checked an hour ago, by a version that had no comedy yet.
         val comedy = Shorts.sources.filter { Shorts.subjectOf(it.id) == Subject.COMEDY }
         app.time -= 3_600_000L
-        runBlocking { app.repository.seed(); app.repository.refresh(); comedy.forEach { app.repository.removeSource(it) } }
+        runBlocking {
+            app.repository.seed(); app.repository.refresh()
+            app.db.sources().dropRetired((Catalog.sources - comedy.toSet()).map { it.id })
+            comedy.forEach { app.db.posts().deleteFrom(it.id) }
+        }
         app.time += 3_600_000L
         app.asked.clear()
         val vm = FeedViewModel(app).also { model = it }
