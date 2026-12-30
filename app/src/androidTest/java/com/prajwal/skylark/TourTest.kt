@@ -6,6 +6,7 @@ import com.prajwal.skylark.data.FeedItem
 import com.prajwal.skylark.data.Post
 import com.prajwal.skylark.data.Topic
 import com.prajwal.skylark.ui.FeedViewModel
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -191,9 +192,11 @@ class TourTest {
         swipe(.75, middle, .25, middle + .02, 170)
         check("a sideways swipe on the video changes topic", await("Topics. Showing Tech & AI") != null)
         check("and the Short stops", soon { video().let { !it.plays() || it.optString("id") != last } }); shot("42-swiped-sideways")
-        val watched = posts(Topic.SHORTS).take(12).map { it.id }.toSet()
+        // Those flicked past in less than most of a second don't count as watched.
+        val seen = runBlocking { (app.application as SkylarkApp).repository.snapshot().seen }
+        val watched = posts(Topic.SHORTS).take(12).map { it.id }.filter { it in seen }
         back()
-        check("Shorts watched there don't come again in For you", await("Topics. Showing For you") != null && home().none { it.id in watched })
+        check("Shorts watched there, ${watched.size} of them, don't come again in For you", await("Topics. Showing For you") != null && watched.size > 2 && home().none { it.id in watched })
 
         for (i in 0..6) { if (postInView()?.isShort == true) break; next() }
         soon { video().plays() }; shot("43-short-in-for-you")

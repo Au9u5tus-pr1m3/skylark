@@ -55,6 +55,9 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     /** How far down each feed its reader has been. */
     private val reached = HashMap<Topic?, Int>()
 
+    /** Everything seen since the app was opened. New feeds take a moment to make, and more can be seen in that time. */
+    private val seenHere = HashSet<String>()
+
     /** How far down they were when a refresh was last asked for. */
     private var askedAt: Map<Topic?, Int> = emptyMap()
 
@@ -126,8 +129,17 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     /** Puts newly made feeds in behind what has been shown of the present ones. News in a topic goes strictly by time, so there it goes where it belongs. */
     private fun carryOn(made: Map<Topic?, List<FeedItem>>) {
         beforeHiding = null
-        _state.update { s -> s.copy(feeds = made.mapValues { (t, new) -> if (t?.isNews == true) new else FeedBuilder.carryOn(s.feeds?.get(t).orEmpty(), shown(t), new) }) }
+        _state.update { s ->
+            s.copy(feeds = made.mapValues { (t, new) ->
+                if (t?.isNews == true) return@mapValues new
+                val feed = FeedBuilder.carryOn(s.feeds?.get(t).orEmpty(), shown(t), new)
+                if (t == null || t == Topic.SHORTS) FeedBuilder.without(feed, been(t), seenHere) else feed
+            })
+        }
     }
+
+    /** How many of a feed's posts its reader has already come past. */
+    private fun been(feed: Topic?) = reached[feed]?.let { it + 1 } ?: 0
 
     /** How many of a feed's posts are not to be moved: those up to the furthest one looked at, the one on screen, which may not count as seen yet, and the next, which is already drawn. */
     private fun shown(feed: Topic?) = reached[feed]?.let { it + 3 } ?: 2
@@ -160,11 +172,12 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         val last = items.lastOrNull()?.let { _state.value.feeds?.get(feed)?.indexOfFirst { p -> p.key == it.key } } ?: -1
         reached[feed] = maxOf(reached[feed] ?: 0, last)
         if (ids.isEmpty()) return
+        seenHere += ids
         // What was seen in a topic doesn't come round again in Home, nor a Short from Home among the Shorts.
         val other = if (feed == null) Topic.SHORTS else null
         _state.update { s ->
             val there = s.feeds?.get(other) ?: return@update s
-            val left = FeedBuilder.without(there, reached[other]?.let { it + 1 } ?: 0, ids)
+            val left = FeedBuilder.without(there, been(other), ids)
             if (left.size == there.size) s else s.copy(feeds = s.feeds + (other to left))
         }
         viewModelScope.launch { repo.markSeen(ids) }

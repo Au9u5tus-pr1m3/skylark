@@ -125,6 +125,27 @@ class FeedViewModelTest {
         assertEquals(8 - 1, vm.feed(null).count { it.isNews })
     }
 
+    @Test fun `what is watched while new feeds are being made doesn't come back with them`() {
+        app.time -= 4 * 3_600_000L
+        runBlocking { app.repository.seed(); app.repository.refresh() }
+        app.time += 4 * 3_600_000L
+        app.shorts = 3
+        app.stories = 8
+        val vm = FeedViewModel(app).also { model = it }
+        await("yesterday's feed") { vm.state.value.feeds != null }
+        val watched = LinkedHashSet<String>()
+        // One Short after another, right up to the moment the new feeds are in and past it.
+        await("the refresh") {
+            if (watched.size < 150) vm.feed(Topic.SHORTS).let { f -> f.getOrNull(watched.size)?.let { vm.seen(Topic.SHORTS, listOf(it)); watched += it.key } }
+            vm.state.value.waiting > 0
+        }
+        assertTrue("${watched.size}", watched.size > 5)
+        assertEquals(emptyList<String>(), vm.feed(null).keys().filter { it in watched })
+        val shorts = vm.feed(Topic.SHORTS).keys()
+        assertEquals("nothing twice", shorts.size, shorts.toSet().size)
+        assertEquals("what was watched stays above, in order", watched.toList(), shorts.take(watched.size))
+    }
+
     @Test fun `a pull starts the feed afresh, unless its reader has moved on by the time it is done`() {
         val vm = open()
         vm.seen(null, vm.feed(null).take(1))
