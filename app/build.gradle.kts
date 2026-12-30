@@ -49,6 +49,7 @@ android {
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             it.systemProperty("live", System.getProperty("live") ?: "false")
+            it.systemProperty("shots", System.getProperty("shots") ?: "")
             it.maxHeapSize = "2g"
         }
     }

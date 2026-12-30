@@ -3,10 +3,7 @@ package com.prajwal.skylark.media
 import android.content.ComponentName
 import android.content.Intent
 import androidx.activity.ComponentActivity
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
@@ -35,18 +32,23 @@ class MediaTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val app = ApplicationProvider.getApplicationContext<android.app.Application>()
 
-    @Test fun `player composes`() {
-        compose.setContent { MaterialTheme { YouTubePlayer("dQw4w9WgXcQ") } }
-        compose.waitForIdle()
-        compose.onNodeWithText("Open in YouTube").assertDoesNotExist()
+    @Test fun `the player's page is given a height, or the video plays unseen`() {
+        val stage = VideoStage(compose.activity, compose.activity)
+        compose.runOnUiThread { stage.play("post", "dQw4w9WgXcQ") }
+        val web = (stage.frame as android.view.ViewGroup).getChildAt(0) as android.webkit.WebView
+        assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, web.layoutParams.height)
+        assertEquals("post", stage.postId)
+        compose.runOnUiThread { stage.stop() }
+        assertNull(stage.postId)
     }
 
     @Test fun `a bad video id never reaches the page`() {
         assertFalse(isVideoId("abc');alert("))
         assertFalse(isVideoId("dQw4w9WgXcQ\n"))
-        assertTrue(playerPage("dQw4w9WgXcQ").contains("videoId: 'dQw4w9WgXcQ'"))
-        compose.setContent { MaterialTheme { YouTubePlayer("nope") } }
-        compose.onNodeWithText("Open in YouTube").assertIsDisplayed()
+        assertTrue(playerPage("dQw4w9WgXcQ", false).contains("{ id: 'dQw4w9WgXcQ', quiet: false }"))
+        val stage = VideoStage(compose.activity, compose.activity)
+        compose.runOnUiThread { stage.play("post", "nope") }
+        assertNull(stage.postId)
     }
 
     @Test fun `explains why a video can't play`() {

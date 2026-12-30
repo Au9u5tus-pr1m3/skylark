@@ -1,52 +1,60 @@
 package com.prajwal.skylark
 
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.room.Room
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.prajwal.skylark.data.*
 import com.prajwal.skylark.feed.FeedBuilder
 import com.prajwal.skylark.media.NowPlaying
+import com.prajwal.skylark.media.VideoStage
 import com.prajwal.skylark.net.Net
 import com.prajwal.skylark.ui.*
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+import java.io.File
 import coil3.imageDecoderEnabled
 import coil3.request.bitmapConfig
-import java.io.File
 
-/** Draws the real screens with today's real posts into build/shots. Run with -Dlive=true. */
+/**
+ * Draws the real screens with today's real posts into build/shots, glass and all. Run with -Dlive=true, and with
+ * -Dshots=name,name for only some of them.
+ */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = android.app.Application::class, qualifiers = "w400dp-h860dp-xhdpi")
+@Config(sdk = [35], application = android.app.Application::class, qualifiers = "w520dp-h1158dp-night-xhdpi")
 class ScreenshotTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
-    private val none = PostActions({}, {}, {}, {}, {}, {}, {})
 
     private fun shot(name: String) {
-        repeat(12) { Thread.sleep(500); rule.mainClock.advanceTimeBy(500); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
-        val f = File("build/shots/$name.png").apply { parentFile!!.mkdirs() }
-        rule.runOnUiThread {
-            val view = rule.activity.window.decorView
-            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-            view.draw(android.graphics.Canvas(bitmap))
-            f.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        }
+        repeat(9) { Thread.sleep(400); rule.mainClock.advanceTimeBy(400); ShadowLooper.idleMainLooper() }
+        val view = rule.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        rule.runOnUiThread { PixelCopy.request(rule.activity.window, bitmap, {}, Handler(Looper.getMainLooper())) }
+        ShadowLooper.idleMainLooper()
+        File("build/shots/$name.png").apply { parentFile!!.mkdirs() }.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+
+    private class Scene(val name: String, val dark: Boolean = true, val fonts: Float = .86f, val content: @Composable (PaddingValues) -> Unit)
 
     @OptIn(coil3.annotation.ExperimentalCoilApi::class)
     @Test fun screens() {
@@ -56,25 +64,52 @@ class ScreenshotTest {
         val repo = Repository(db, Net())
         val snap = runBlocking { repo.seed(); repo.refresh(); repo.snapshot() }
         val t = System.currentTimeMillis()
-        val feeds = buildMap<Topic?, List<FeedItem>> {
-            put(null, FeedBuilder.home(snap.posts, snap.sources, emptySet(), t, 1))
-            Topic.entries.forEach { put(it, FeedBuilder.topic(it, snap.posts, snap.sources, t)) }
+        val home = FeedBuilder.home(snap.posts, snap.sources, emptySet(), t, 1).filterIsInstance<FeedItem.Entry>().map { it.story }
+        val film = snap.posts.filter { it.isYouTube }.sortedByDescending { it.publishedAt }
+        val quiet = PostActions({}, {}, {}, {}, {}, {}, {}, {}, {})
+        val stage = VideoStage(rule.activity, rule.activity)
+        val sheet = SheetState(CoroutineScope(Dispatchers.Main), false) {}
+        val concert = home.first { it.lead.concertId != null }
+        fun reel(room: PaddingValues, now: NowPlaying? = null) = Reel(stage, sheet, quiet, setOf(home[1].lead.id), now, emptyMap(), room)
+        fun post(name: String, story: Story?, dark: Boolean = true, fonts: Float = .86f) = story?.let { Scene(name, dark, fonts) { room -> PostPage(it, reel(room)) } }
+        val scenes = listOfNotNull(
+            post("news", home.first { it.lead.image != null && it.lead.videoId == null && it.lead.topic.isNews && it.lead.excerpt.length > 120 }),
+            post("grouped", home.firstOrNull { it.outlets.size > 1 }),
+            post("video", film.first { it.sourceName == "Johnny Harris" }.let { Story(it) }),
+            post("art", home.first { it.lead.sourceId == "artic" || it.lead.sourceId == "met" }),
+            post("words", home.first { it.lead.sourceId == "hn" && it.lead.image == null }),
+            Scene("concert") { room -> PostPage(concert, reel(room, NowPlaying(concert.lead.concertId!!, concert.lead.title, "Happy Together", 1, 14, true, false))) },
+            post("repo", home.firstOrNull { it.lead.sourceId == "gh-trending" }),
+            post("news-light", home.filter { it.lead.image != null && it.lead.videoId == null && it.lead.topic.isNews }[3], dark = false),
+            post("art-light", home.last { it.lead.isArtwork && it.lead.sourceId != "cleveland" }, dark = false),
+            Scene("saved") { room -> SavedScreen(home.take(9).map { it.lead }, room, 0, { _, _ -> }, {}) },
+            Scene("sources") { room -> SourcesScreen(snap.sources.sortedWith(compareBy({ it.topic }, { it.name.lowercase() })), room, false, {}, { _, _ -> }, {}, { error("") }, {}) },
+            Scene("sources-light", dark = false) { room -> SourcesScreen(snap.sources.filter { it.topic == Topic.LEARN }.sortedBy { it.name.lowercase() }, room, false, {}, { _, _ -> }, {}, { error("") }, {}) },
+            Scene("menu") { room -> PostPage(home[2], reel(room)) },
+            post("big-text", home.first { it.lead.image != null && it.lead.excerpt.length > 200 }, fonts = 1.5f),
+        ).let { all -> System.getProperty("shots")?.takeIf { it.isNotEmpty() }?.split(',')?.let { want -> all.filter { it.name in want } } ?: all }
+
+        var now by mutableStateOf(scenes.first())
+        rule.setContent {
+            val scene = now
+            val room = PaddingValues(top = 46.dp, bottom = 24.dp + BarHeight + 16.dp)
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scene.fonts), LocalIcons provides snap.sources.mapNotNull { s -> s.icon?.let { s.id to it } }.toMap()) {
+                SkylarkTheme(scene.dark) {
+                    val pane = rememberLayerBackdrop()
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                        Box(Modifier.fillMaxSize().layerBackdrop(pane)) { key(scene) { scene.content(room) } }
+                        CompositionLocalProvider(LocalPane provides pane) {
+                            val place = when { scene.name.startsWith("saved") -> Place.SAVED; scene.name.startsWith("sources") -> Place.SOURCES; else -> Place.HOME }
+                            FloatingBar(place, {}, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)) {
+                                GlassButton(when (place) { Place.HOME -> null.icon; Place.SAVED -> R.drawable.ic_search; else -> R.drawable.ic_add }, "", size = BarHeight, tint = if (place == Place.HOME) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) {}
+                            }
+                            if (scene.name == "menu") Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 98.dp).widthIn(max = 470.dp).fillMaxWidth().padding(horizontal = 18.dp), contentAlignment = Alignment.BottomEnd) { TopicMenu(true, 0, {}) }
+                            if (scene.name == "news") Pill("3 new stories", Modifier.align(Alignment.TopCenter).padding(top = 46.dp), R.drawable.ic_up) {}
+                        }
+                    }
+                }
+            }
         }
-        val home = feeds.getValue(null)
-        fun at(p: (Story) -> Boolean) = home.indexOfFirst { it is FeedItem.Entry && p(it.story) }.coerceAtLeast(0)
-        val concert = home.filterIsInstance<FeedItem.Entry>().first { it.story.lead.concertId != null }.story.lead
-        val screen = androidx.compose.runtime.mutableStateOf<Pair<Boolean, @Composable () -> Unit>>(false to {})
-        rule.setContent { SkylarkTheme(screen.value.first) { CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { screen.value.second() } } } }
-        val feed: @Composable () -> Unit = {
-            FeedScreen(FeedState(feeds, waiting = 3), setOf(home.first().key), NowPlaying(concert.concertId!!, concert.title, "Happy Together", 1, 14, true, false), none, 0, {}, {}, {}, {}, {})
-        }
-        screen.value = false to feed; shot("home-light")
-        for ((name, i) in listOf("grouped" to at { it.outlets.size > 2 }, "art" to at { it.lead.isArtwork }, "concert" to at { it.lead.concertId != null }, "video" to at { it.lead.videoId != null }, "caughtup" to home.indexOf(FeedItem.CaughtUp), "words" to at { it.lead.image == null && it.lead.concertId == null && it.lead.topic.isNews })) {
-            rule.onNodeWithTag("feed").performScrollToIndex(i); shot(name)
-        }
-        screen.value = true to feed; shot("dark-words")
-        rule.onNodeWithTag("feed").performScrollToIndex(at { it.lead.isArtwork }); shot("dark-art")
-        screen.value = false to { SavedScreen(home.filterIsInstance<FeedItem.Entry>().take(9).map { it.story.lead }, {}, {}) }; shot("saved")
-        screen.value = true to { SourcesScreen(snap.sources.sortedWith(compareBy({ it.topic }, { it.name.lowercase() })), { _, _ -> }, {}, { error("") }, {}) }; shot("sources-dark")
+        for (s in scenes) { now = s; shot(s.name) }
     }
 }

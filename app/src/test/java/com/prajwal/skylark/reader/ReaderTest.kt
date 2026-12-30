@@ -17,6 +17,12 @@ import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import com.prajwal.skylark.ui.SheetState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,7 +53,8 @@ class ReaderTest {
         var open by mutableStateOf(true)
         var saves = 0
         compose.setContent {
-            MaterialTheme { if (open) ReaderScreen("http://www.example.com/story", "A story", false, { saves++ }) { open = false } }
+            val sheet = remember { SheetState(CoroutineScope(Dispatchers.Main), true) { open = false } }
+            MaterialTheme { if (open) ArticleSheet("http://www.example.com/story", "A story", false, sheet, false, { saves++ }, Modifier.fillMaxSize()) }
         }
         compose.onNodeWithText("example.com").assertIsDisplayed()
         compose.onNodeWithContentDescription("Save").performClick()
@@ -62,7 +69,7 @@ class ReaderTest {
     }
 
     @Test fun `blocks in the page and never bypasses a certificate error`() {
-        compose.setContent { MaterialTheme { ReaderScreen("https://www.example.com/story", "A story", false, {}, {}) } }
+        compose.setContent { val sheet = remember { SheetState(CoroutineScope(Dispatchers.Main), true) {} }; MaterialTheme { ArticleSheet("https://www.example.com/story", "A story", false, sheet, false, {}, Modifier.fillMaxSize()) } }
         compose.waitForIdle()
         val web = compose.runOnUiThread { compose.activity.window.decorView.find()!! }
         val client = shadowOf(web).webViewClient

@@ -1,6 +1,7 @@
 package com.prajwal.skylark.ui
 
 import android.app.Application
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.prajwal.skylark.SkylarkApp
@@ -25,6 +26,8 @@ data class FeedState(
     /** Null until the saved posts have been read. The null key is Home. */
     val feeds: Map<Topic?, List<FeedItem>>? = null,
     val refreshing: Boolean = false,
+    /** Someone asked for this refresh and is waiting to see it. */
+    val pulled: Boolean = false,
     /** Stories that arrived while an older feed was on screen. They wait for a tap rather than moving the page. */
     val waiting: Int = 0,
     val offline: Boolean = false,
@@ -52,6 +55,10 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     private var lastRefresh = 0L
     private var loadingMore = false
 
+    /** Videos found inside articles, by post. */
+    val videos = mutableStateMapOf<String, String>()
+    private val looked = HashSet<String>()
+
     init {
         viewModelScope.launch {
             repo.seed()
@@ -69,14 +76,16 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     fun showWaiting() { viewModelScope.launch { show(repo.snapshot()) } }
 
     private suspend fun refresh(byHand: Boolean) {
+        if (byHand) _state.update { it.copy(pulled = true) }
         if (_state.value.refreshing) return
         _state.update { it.copy(refreshing = true) }
         val result = repo.refresh(byHand)
         lastRefresh = System.currentTimeMillis()
         val snap = repo.snapshot()
-        _state.update { it.copy(refreshing = false, offline = result.tried > 0 && result.failed == result.tried) }
+        val asked = _state.value.pulled
+        _state.update { it.copy(refreshing = false, pulled = false, offline = result.tried > 0 && result.failed == result.tried) }
         val current = _state.value.feeds?.get(null).orEmpty()
-        if (byHand || current.none { it.isNews }) return show(snap)
+        if (asked || current.none { it.isNews }) return show(snap)
         val known = current.filterIsInstance<FeedItem.Entry>().flatMap { e -> e.story.all.map { it.id } }.toSet()
         val fresh = withContext(Dispatchers.Default) { FeedBuilder.home(snap.posts, snap.sources, snap.seen, lastRefresh, seed) }
             .count { it.isNews && (it as FeedItem.Entry).story.all.none { p -> p.id in known } }
@@ -102,7 +111,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Called near the end of a feed. Only the open collections have more to give. */
     fun loadMore(tab: Topic?) {
-        if (loadingMore || tab?.isNews == true || tab == Topic.ADVENTURE || tab == Topic.FILM) return
+        if (loadingMore || tab?.isNews == true || tab == Topic.ADVENTURE || tab == Topic.FILM || tab == Topic.LEARN) return
         loadingMore = true
         viewModelScope.launch {
             try {
@@ -115,6 +124,12 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             } finally { loadingMore = false }
         }
     }
+
+    /** Checks posts that are about to come up for a video in their article. */
+    fun look(posts: List<Post>) = posts.filter { it.videoId == null && !it.looked && looked.add(it.id) }
+        .forEach { p -> viewModelScope.launch { repo.videoIn(p)?.let { videos[p.id] = it } } }
+
+    fun post(id: String): Post? = _state.value.feeds?.values?.firstNotNullOfOrNull { f -> f.firstNotNullOfOrNull { (it as? FeedItem.Entry)?.story?.all?.find { p -> p.id == id } } }
 
     fun seen(items: List<FeedItem>) {
         val ids = items.filterIsInstance<FeedItem.Entry>().flatMap { e -> e.story.all.map { it.id } }

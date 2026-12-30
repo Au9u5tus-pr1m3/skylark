@@ -25,7 +25,8 @@ private fun style(family: FontFamily, size: Int, line: Int, weight: FontWeight =
     TextStyle(fontFamily = family, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight)
 
 private val type = Typography(
-    displaySmall = style(serif, 32, 37, FontWeight.Medium),
+    displaySmall = style(serif, 34, 39, FontWeight.Medium),
+    headlineLarge = style(sans, 35, 41, FontWeight.Bold),
     headlineMedium = style(serif, 27, 33, FontWeight.Medium),
     headlineSmall = style(serif, 22, 27, FontWeight.Medium),
     titleLarge = style(sans, 22, 28, FontWeight.Bold),
@@ -56,7 +57,7 @@ private val dark = darkColorScheme(
     error = Color(0xFFFFB4AB),
 )
 
-private val LocalDark = staticCompositionLocalOf { false }
+internal val LocalDark = staticCompositionLocalOf { false }
 
 val Topic.tint: Color
     @Composable get() = when (this) {

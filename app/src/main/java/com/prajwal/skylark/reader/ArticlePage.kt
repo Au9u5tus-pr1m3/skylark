@@ -8,6 +8,8 @@ import android.net.Uri
 import android.net.http.SslError
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
@@ -47,6 +49,8 @@ internal class ArticlePage(
     start: String,
     private val fullScreen: FullScreen,
     private val prefs: SharedPreferences,
+    /** Whether a video in the page may start by itself. Not while the post's own is playing above it. */
+    private val mayStart: () -> Boolean,
     private val onClose: () -> Unit,
 ) {
     var url by mutableStateOf(secure(start)); private set
@@ -77,6 +81,8 @@ internal class ArticlePage(
     }
 
     private fun setUp(web: WebView) {
+        // Without a size of its own, a web view lays pages out with no height, and anything sized to the screen vanishes.
+        web.layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
         web.settings.apply {
             harden()
             javaScriptEnabled = true
@@ -169,6 +175,12 @@ internal class ArticlePage(
             shown = true
             upgraded = null
             if (blocking) view.evaluateJavascript(HIDE_AD_SLOTS, null)
+            view.evaluateJavascript("$KEEP_VIDEO(false)", null)
+        }
+
+        override fun onPageFinished(view: WebView, link: String) {
+            // Players are often built a moment after the page is.
+            for (wait in listOf(900L, 3_500L)) view.postDelayed({ if (web === view) view.evaluateJavascript("$KEEP_VIDEO(${mayStart()})", null) }, wait)
         }
 
         override fun doUpdateVisitedHistory(view: WebView, link: String, isReload: Boolean) {
