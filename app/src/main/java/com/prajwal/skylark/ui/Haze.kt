@@ -35,13 +35,14 @@ import kotlin.math.min
 fun Haze(image: String?, topic: Topic, modifier: Modifier = Modifier) = Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     val ground = MaterialTheme.colorScheme.background
     val tint = topic.tint
+    val dark = LocalDark.current
     if (image == null) Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(tint.copy(alpha = .42f), tint.copy(alpha = .16f), tint.copy(alpha = .30f)))))
     else {
         val context = LocalContext.current
         val shown = remember(image) { Animatable(0f) }
         val scope = rememberCoroutineScope()
         AsyncImage(
-            remember(image) { ImageRequest.Builder(context).data(image).size(Size(160, 160)).allowHardware(false).transformations(Melt).build() }, null,
+            remember(image, dark) { ImageRequest.Builder(context).data(image).size(Size(160, 160)).allowHardware(false).transformations(Melt(dark)).build() }, null,
             Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }, contentScale = ContentScale.Crop,
             onSuccess = { scope.launch { shown.animateTo(1f, tween(280)) } },
         )
@@ -51,10 +52,10 @@ fun Haze(image: String?, topic: Topic, modifier: Modifier = Modifier) = Box(modi
 
 /**
  * Shrinks a picture to a few dozen pixels and smooths it. Drawn at full size it looks like a heavy blur, on every
- * version of Android and at almost no cost.
+ * version of Android and at almost no cost. Glaring colours are calmed in the dark, and murky ones lifted in the light.
  */
-object Melt : Transformation() {
-    override val cacheKey = "melt-1"
+class Melt(private val dark: Boolean) : Transformation() {
+    override val cacheKey = "melt-2-$dark"
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
         val scale = 44f / max(1, min(input.width, input.height))
@@ -70,7 +71,7 @@ object Melt : Transformation() {
     }
 
     /** One pass of a box blur each way. Three of them are close to a true blur. */
-    internal fun smooth(px: IntArray, w: Int, h: Int, radius: Int) {
+    private fun smooth(px: IntArray, w: Int, h: Int, radius: Int) {
         val line = IntArray(max(w, h))
         fun run(start: Int, step: Int, n: Int) {
             for (i in 0 until n) line[i] = px[start + i * step]
@@ -89,7 +90,8 @@ object Melt : Transformation() {
     private fun enrich(c: Int): Int {
         val r = c shr 16 and 255; val g = c shr 8 and 255; val b = c and 255
         val grey = (r * 30 + g * 59 + b * 11) / 100
-        fun up(v: Int) = (grey + (v - grey) * 13 / 10).coerceIn(0, 255)
+        val calm = if (dark) grey - grey * grey * 45 / 25_500 else grey + (255 - grey) * (255 - grey) * 40 / 25_500
+        fun up(v: Int) = (calm + (v - grey) * 13 / 10).coerceIn(0, 255)
         return (255 shl 24) or (up(r) shl 16) or (up(g) shl 8) or up(b)
     }
 }

@@ -117,6 +117,7 @@ private class Shelf(posts: List<Post>, at: Int) {
 private class Message(val text: String, val action: String?, val onAction: () -> Unit)
 
 // What sits over what, from the page upwards.
+private const val OUT_OF_SIGHT = -1f
 private const val UNDER_BAR = 1f
 private const val BAR = 2f
 private const val ARTICLE = 3f
@@ -205,7 +206,10 @@ fun App(vm: FeedViewModel) {
 
             val tall = LocalWindowInfo.current.containerSize.height.toFloat()
             val dock = with(density) { top.toPx() }
-            val withVideo = reading != null && stage.postId == reading?.post?.id && stage.problem == null
+            // The article always belongs to the post on screen, even when another outlet's version of it was picked.
+            val withVideo = stage.postId != null && stage.problem == null
+            val rest by animateFloatAsState(if (withVideo) dock + stage.slot.height else dock + with(density) { 8.dp.toPx() }, spring(dampingRatio = 1f, stiffness = 300f), label = "rest")
+            SideEffect { sheet.travel = tall - rest }
             Player(stage, sheet, dock, shelf?.pager ?: places.here.takeIf { place == Place.HOME })
 
             // ---- what floats
@@ -243,8 +247,6 @@ fun App(vm: FeedViewModel) {
 
             // ---- the article
             reading?.let { r ->
-                val rest by animateFloatAsState(if (withVideo) dock + stage.slot.height else dock + with(density) { 8.dp.toPx() }, spring(dampingRatio = 1f, stiffness = 300f), label = "rest")
-                SideEffect { sheet.travel = tall - rest }
                 Box(Modifier.fillMaxSize().zIndex(ARTICLE).graphicsLayer { alpha = sheet.progress }.background(Color.Black.copy(alpha = .45f)).pointerInput(Unit) { detectTapGestures { sheet.close() } })
                 ArticleSheet(
                     r.url, r.post.title, r.post.id in savedIds, sheet, withVideo, { vm.toggleSaved(r.post) },
@@ -274,9 +276,10 @@ private fun Player(stage: VideoStage, sheet: SheetState, dock: Float, pager: Pag
     }
     val slot = stage.slot
     Box(
-        Modifier.zIndex(if (docked) OVER_ARTICLE else UNDER_BAR)
+        // Until it has something to show it gets ready out of sight, behind the page.
+        Modifier.zIndex(if (!stage.showing) OUT_OF_SIGHT else if (docked) OVER_ARTICLE else UNDER_BAR)
             .offset {
-                if (!stage.showing) IntOffset(0, -40_000)
+                if (stage.postId == null) IntOffset(0, -40_000)
                 else lerp(slot.topLeft + stage.shift(), Offset(slot.left, dock), sheet.progress).round()
             }
             .then(with(LocalDensity.current) { Modifier.size(slot.width.toDp().coerceAtLeast(1.dp), slot.height.toDp().coerceAtLeast(1.dp)) })

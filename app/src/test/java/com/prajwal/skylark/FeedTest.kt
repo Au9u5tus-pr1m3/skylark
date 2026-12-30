@@ -152,4 +152,21 @@ https://shop.example.com</media:description></media:group></entry></feed>"""
     }
 
     @Test fun `source ids are unique`() = assertEquals(Catalog.sources.size, Catalog.sources.map { it.id }.toSet().size)
+
+    @Test fun `a video's description is read past its links, sponsors and credits`() {
+        assertEquals(
+            "A walk through an old desert town, to meet the people who look after its libraries. The sand rises every year.",
+            aboutVideo("EPISODE 1: https://youtu.be/abc\nGet 60% off with code SAND at https://example.com/sand\n\nA walk through an old desert town, to meet the people who look after its libraries. The sand rises every year. Subscribe for more!\n\nProduced by Ana Reyes\n#desert #travel"),
+        )
+        assertEquals("How a star can be eaten from the inside out, and what that looks like from here.", aboutVideo("Sources & further reading:\nhttps://example.com\nThis video was made possible by a grant.\n\nHow a star can be eaten from the inside out, and what that looks like from here."))
+        assertEquals("", aboutVideo("0:00 Intro\n1:20 How does it work?\n\nSpecial thanks to our patrons:\nAna Reyes, Bo Lind, Carl Otto, Dee Park, Ed Moss, Flo Ray, Gus Hale\nMusic by: Someone\nHopeful Song - A Composer"))
+        assertEquals("", aboutVideo(""))
+    }
+
+    @Test fun `lines under most of a channel's videos are not about this one`() {
+        val about = "This channel is where I explain how numbers work, one drawing at a time."
+        val usual = usualLines((1..6).map { "Video number $it looks at something new about the number $it, slowly.\n\n$about" })
+        assertEquals(setOf(about), usual)
+        assertEquals("Video number 3 looks at something new about the number 3, slowly.", aboutVideo("$about\n\nVideo number 3 looks at something new about the number 3, slowly.", usual))
+    }
 }

@@ -79,10 +79,14 @@ class VideoStage(private val context: Context, activity: Activity?) {
     var shift by mutableStateOf<() -> Offset>({ Offset.Zero })
 
     internal var frame by mutableStateOf<View?>(null); private set
+
+    /** Swapped in tests for a page that needs no internet. */
+    internal var page: (String, Boolean) -> String = ::playerPage
     internal val fullScreen = FullScreen(activity)
 
-    private var web: WebView? = null
+    internal var web: WebView? = null; private set
     private var videoId: String? = null
+    private var stuck = false
     private var playing = false
     private var resume = false
     private var lastHeard = -60_000L
@@ -92,6 +96,8 @@ class VideoStage(private val context: Context, activity: Activity?) {
     fun play(postId: String, videoId: String) {
         if (this.postId == postId && this.videoId == videoId && problem == null) return
         if (!isVideoId(videoId)) return
+        // A player that never got going won't by itself.
+        if (stuck) tearDown()
         muted = shouldBeQuiet()
         this.postId = postId
         this.videoId = videoId
@@ -148,6 +154,7 @@ class VideoStage(private val context: Context, activity: Activity?) {
     }
 
     private fun tearDown() {
+        stuck = false
         fullScreen.exit()
         frame = null
         web?.dispose()
@@ -157,6 +164,10 @@ class VideoStage(private val context: Context, activity: Activity?) {
     private fun fail(why: Problem) {
         problem = why
         showing = false
+        stuck = why == Problem.FAILED
+        // Should it come to life after all, it must not play where nobody can see it.
+        web?.evaluateJavascript("rest()", null)
+        fullScreen.exit()
         heardPlaying(false)
     }
 
@@ -200,7 +211,7 @@ class VideoStage(private val context: Context, activity: Activity?) {
             layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
             addView(made, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
-        made.loadDataWithBaseURL(APP_ORIGIN, playerPage(videoId, muted), "text/html", "utf-8", null)
+        made.loadDataWithBaseURL(APP_ORIGIN, page(videoId, muted), "text/html", "utf-8", null)
     }
 
     @SuppressLint("SetJavaScriptEnabled")

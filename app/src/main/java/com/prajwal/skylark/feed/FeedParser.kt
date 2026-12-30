@@ -39,7 +39,8 @@ object FeedParser {
         val doc = Jsoup.parse(body, source.url, Parser.xmlParser())
         if (source.kind == Kind.TRENDING_REPOS) return ParsedFeed(source.name, repos(source, doc, now))
         val title = plain((doc.selectFirst("channel > title") ?: doc.selectFirst("feed > title"))?.text().orEmpty())
-        val posts = doc.select("item, entry").mapNotNull { runCatching { post(source, it, now) }.getOrNull() }
+        val usual = if (source.kind == Kind.YOUTUBE) usualLines(doc.getElementsByTag("media:description").map { it.wholeText() }) else emptySet()
+        val posts = doc.select("item, entry").mapNotNull { runCatching { post(source, it, now, usual) }.getOrNull() }
             .distinctBy { it.id }.sortedByDescending { it.publishedAt }.take(KEEP)
         return ParsedFeed(title, posts)
     }
@@ -47,7 +48,7 @@ object FeedParser {
     private fun Element.child(vararg names: String): String? =
         names.firstNotNullOfOrNull { n -> children().firstOrNull { it.tagName().equals(n, true) }?.let { it.wholeText().trim() }?.takeIf { it.isNotEmpty() } }
 
-    private fun post(source: Source, e: Element, now: Long): Post? {
+    private fun post(source: Source, e: Element, now: Long, usual: Set<String>): Post? {
         val title = plain(e.child("title") ?: return null).trimStart(':', ' ').ifEmpty { return null }
         val link = (e.children().filter { it.tagName() == "link" && it.hasAttr("href") }
             .let { ls -> ls.firstOrNull { it.attr("rel") in setOf("", "alternate") } ?: ls.firstOrNull() }?.attr("abs:href")
@@ -63,7 +64,7 @@ object FeedParser {
             id = postId(source.id, e.child("guid", "id") ?: link),
             sourceId = source.id, sourceName = source.name, topic = source.topic,
             title = title,
-            excerpt = if (source.kind == Kind.YOUTUBE) excerptOf(videoAbout(summary), 260)
+            excerpt = if (source.kind == Kind.YOUTUBE) excerptOf(aboutVideo(summary, usual), 260)
             else excerptOf(summary).ifEmpty { excerptOf(html) }.removePrefix(title).trimStart(),
             url = link.replaceFirst("http://", "https://"),
             image = if (source.kind == Kind.YOUTUBE) thumbnail(videoId!!) else image(e, html, summary, link),
@@ -71,11 +72,6 @@ object FeedParser {
             publishedAt = minOf(date, now), fetchedAt = now,
         )
     }
-
-    /** The opening lines of a video description, before the links and sponsors start. */
-    private fun videoAbout(text: String) = text.lineSequence().map { it.trim() }
-        .takeWhile { !it.contains(Regex("https?://|\\d% off|sponsor|squarespace|subscribe|patreon", RegexOption.IGNORE_CASE)) }
-        .filter { it.isNotEmpty() }.joinToString(" ").replace(Regex("(^|\\s)#[\\p{L}\\p{N}_]+"), "").trim().let { if (it.endsWith(':')) "" else it }
 
     fun thumbnail(videoId: String) = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
 

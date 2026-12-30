@@ -82,7 +82,9 @@ class Archives(private val net: Net, private val random: Random = Random.Default
         return json(url)["response"]!!.jsonObject["docs"]!!.jsonArray.mapNotNull { row ->
             val o = row.jsonObject
             val id = o.str("identifier") ?: return@mapNotNull null
-            val place = listOfNotNull(o.str("venue"), o.str("coverage")).joinToString(", ")
+            val venue = o.str("venue")
+            // Tapers often put the town in both.
+            val place = listOfNotNull(venue, o.str("coverage")?.takeUnless { venue?.contains(it, ignoreCase = true) == true }).joinToString(", ")
             Post(
                 id = postId(s.id, id), sourceId = s.id, sourceName = s.name, topic = s.topic,
                 title = o.str("creator") ?: o.str("title") ?: return@mapNotNull null,
