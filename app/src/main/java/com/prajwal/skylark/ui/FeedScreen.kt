@@ -69,7 +69,7 @@ val Topic?.icon get() = when (this) {
 @OptIn(ExperimentalMaterial3Api::class)
 class FeedPlaces(val topics: PagerState) {
     /** One feed. Its place in it is kept for as long as the edition lasts, wherever else in the app its reader goes meanwhile. */
-    internal class Feed(val edition: Int) {
+    internal class Feed(val edition: Any) {
         var count by mutableIntStateOf(1)
         val pager = PagerState { count }
         val pull = PullToRefreshState()
@@ -78,7 +78,7 @@ class FeedPlaces(val topics: PagerState) {
     private val known = HashMap<Int, Feed>()
     internal val shown = mutableStateMapOf<Int, Feed>()
 
-    internal fun feed(number: Int, edition: Int) = known[number]?.takeIf { it.edition == edition } ?: Feed(edition).also { known[number] = it }
+    internal fun feed(number: Int, edition: Any) = known[number]?.takeIf { it.edition == edition } ?: Feed(edition).also { known[number] = it }
 
     /** The feed on screen just now, and how far it has been pulled down. */
     val here get() = shown[topics.currentPage]?.pager
@@ -124,8 +124,10 @@ fun FeedScreen(
                 val items = state.feeds?.get(topic)
                 val empty = items.orEmpty().none { it is FeedItem.Entry }
                 val shown = if (empty) emptyList() else items.orEmpty()
-                // A new edition starts every topic from the top, including ones not on screen just now.
-                val feed = remember(places, state.edition) { places.feed(number, state.edition) }
+                // A new edition starts every topic from the top, including ones not on screen just now. So does another choice of Shorts.
+                val edition: Any = if (topic == Topic.SHORTS) state.edition to state.subject else state.edition
+                val feed = remember(places, edition) { places.feed(number, edition) }
+                val here = if (topic == Topic.SHORTS) reel.raised(StripHeight + 8.dp) else reel
                 feed.count = shown.size.coerceAtLeast(1)
                 SideEffect { places.shown[number] = feed }
                 val pull = feed.pull
@@ -139,7 +141,7 @@ fun FeedScreen(
                 ) {
                     if (empty) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { Box(Modifier.fillScreen()) { Waiting(state, reel.room, onSources) } }
                     else PostPager(
-                        shown, feed.pager, active && topics.settledPage == number && !topics.isScrollInProgress || active && topics.currentPage == number && reel.stage.postId != null, reel,
+                        shown, feed.pager, active && topics.settledPage == number && !topics.isScrollInProgress || active && topics.currentPage == number && reel.stage.postId != null, here,
                         sideways = { (number - topics.currentPage - topics.currentPageOffsetFraction) * topics.layoutInfo.pageSize },
                         down = down, onSeen = { onSeen(topic, it) }, onNearEnd = { onNearEnd(topic) }, onLook = onLook,
                     ) { CaughtUp(topic, reel.room) }

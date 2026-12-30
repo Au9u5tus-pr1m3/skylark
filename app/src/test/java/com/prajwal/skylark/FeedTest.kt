@@ -182,6 +182,27 @@ https://shop.example.com</media:description></media:group></entry></feed>"""
         assertEquals(Subject.YOURS, Shorts.subjectOf("sh-UC0000000000000000000000"))
     }
 
+    @Test fun `Shorts can be had one subject at a time, with channels added by hand in the subject they were given`() {
+        val id = "UC" + "x".repeat(22)
+        val mine = Shorts.source(id, "A friend", null, builtIn = false, Subject.GAMES)
+        assertEquals(Subject.GAMES, Shorts.subjectOf(mine.id))
+        assertEquals(Shorts.feed(id), mine.url)
+        val plain = Shorts.source(id, "A friend", null, builtIn = false)
+        assertEquals("sh-$id", plain.id)
+        assertEquals(Subject.YOURS, Shorts.subjectOf(plain.id))
+        assertEquals("a name that means nothing", Subject.YOURS, Shorts.subjectOf("sh-$id~NOPE"))
+
+        val theirs = (1..2).map { post(mine.id, "A friend $it", it, Topic.SHORTS) }
+        val all = shorts("NASA", 3) + shorts("Rockstar Games", 3) + shorts("Taskmaster", 3) + theirs
+        fun feed(subject: Subject?, topic: Topic = Topic.SHORTS) = FeedBuilder.topic(topic, all, emptyList(), setOf(theirs[0].id), NOW, 1, subject).map { (it as FeedItem.Entry).story.lead }
+        assertEquals(all.toSet(), feed(null).toSet())
+        assertEquals((shorts("Rockstar Games", 3) + theirs).toSet(), feed(Subject.GAMES).toSet())
+        assertEquals("the one seen before still waits at the end", theirs[0], feed(Subject.GAMES).last())
+        assertEquals(3, feed(Subject.COMEDY).size)
+        assertEquals(emptyList<Post>(), feed(Subject.MONEY))
+        assertEquals("the other topics take no notice", emptyList<Post>(), feed(Subject.GAMES, Topic.ART))
+    }
+
     @Test fun `new inspiration joins the end without moving anything`() {
         val home = FeedBuilder.home(listOf(post("a", "News one", 1)), emptyList(), emptySet(), NOW, 1)
         val posts = listOf(post("m", "Seen song", 9, Topic.MUSIC), post("m", "New song", 9, Topic.MUSIC), post("t", "More news", 1))

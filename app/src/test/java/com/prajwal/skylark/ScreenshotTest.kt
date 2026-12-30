@@ -87,6 +87,8 @@ class ScreenshotTest {
             post("short", shorts.firstOrNull { it.lead.excerpt.length > 90 && it.lead.title.length in 60..90 }),
             post("short-2", shorts.firstOrNull { it.lead.sourceName == "Tate" }),
             post("short-3", shorts.firstOrNull { it.lead.sourceName == "Astrum" }),
+            post("shorts", shorts.firstOrNull { it.lead.sourceName == "Alan Becker" || it.lead.sourceName == "Rockstar Games" }),
+            post("shorts-light", shorts.firstOrNull { it.lead.sourceName == "Taskmaster" }, dark = false),
             post("short-light", shorts.firstOrNull { it.lead.excerpt.length > 90 && it.lead.title.length < 40 }, dark = false),
             post("art", home.firstOrNull { it.lead.sourceId == "artic" || it.lead.sourceId == "met" }),
             post("words", home.firstOrNull { it.lead.sourceId == "hn" && it.lead.image == null }),
@@ -108,7 +110,9 @@ class ScreenshotTest {
         var now by mutableStateOf(scenes.first())
         rule.setContent {
             val scene = now
-            val room = PaddingValues(top = 46.dp, bottom = 24.dp + BarHeight + 16.dp)
+            // Among the Shorts, a row of subjects sits above the bar.
+            val strip = scene.name.startsWith("shorts")
+            val room = PaddingValues(top = 46.dp, bottom = 24.dp + BarHeight + 16.dp + if (strip) StripHeight + 8.dp else 0.dp)
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, allFonts ?: scene.fonts), LocalIcons provides snap.sources.mapNotNull { s -> s.icon?.let { s.id to it } }.toMap()) {
                 SkylarkTheme(dark ?: scene.dark) {
                     val pane = rememberLayerBackdrop()
@@ -119,6 +123,9 @@ class ScreenshotTest {
                             FloatingBar(place, {}, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)) {
                                 GlassButton(when (place) { Place.HOME -> null.icon; Place.SAVED -> R.drawable.ic_search; else -> R.drawable.ic_add }, "", size = BarHeight, tint = if (place == Place.HOME) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) {}
                             }
+                            if (strip) key(scene) { Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp + BarHeight + 8.dp)) {
+                                SubjectStrip(Subject.entries - Subject.YOURS, if (scene.dark) Subject.GAMES else null, androidx.compose.foundation.rememberScrollState(), {})
+                            } }
                             if (scene.name == "menu") Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 98.dp).widthIn(max = 470.dp).fillMaxWidth().padding(horizontal = 18.dp), contentAlignment = Alignment.BottomEnd) { TopicMenu(true, 0, {}) }
                             if (scene.name == "news") Pill("3 new stories", Modifier.align(Alignment.TopCenter).padding(top = 46.dp), R.drawable.ic_up) {}
                         }

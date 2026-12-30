@@ -104,7 +104,7 @@ fun SourcesScreen(
             }
         }
     }
-    if (adding) AddSheet(sources.map { it.id }.toSet(), onFind, onAdd) { onAdding(false) }
+    if (adding) AddSheet(sources.map { it.id.substringBefore('~') }.toSet(), onFind, onAdd) { onAdding(false) }
 }
 
 /** One row of a card that is too long to be drawn in one piece. */
@@ -164,6 +164,7 @@ private fun AddSheet(have: Set<String>, onFind: suspend (String) -> Candidate, o
     var error by remember { mutableStateOf<String?>(null) }
     var found by remember { mutableStateOf<Candidate?>(null) }
     var topic by rememberSaveable { mutableStateOf(Topic.LEARN) }
+    var subject by rememberSaveable { mutableStateOf(Subject.YOURS) }
     val scope = rememberCoroutineScope()
     fun find() {
         if (busy || link.isBlank()) return
@@ -206,9 +207,14 @@ private fun AddSheet(have: Set<String>, onFind: suspend (String) -> Candidate, o
                     Text("Show it under", style = MaterialTheme.typography.titleSmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Topic.entries.filter { it != Topic.SHORTS || c.shorts != null }.forEach { t -> FilterChip(t == topic, { topic = t }, { Text(t.label) }) } }
                 }
+                val asShorts = choice.source.topic == Topic.SHORTS
+                if (asShorts) {
+                    Text("Category", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { (Subject.entries - Subject.YOURS + Subject.YOURS).forEach { s -> FilterChip(s == subject, { subject = s }, { Text(if (s == Subject.YOURS) "None" else s.label) }) } }
+                }
                 val already = choice.source.id in have
-                Button({ onAdd(if (choice.source.topic == Topic.SHORTS) choice.source else choice.source.copy(topic = topic)); onClose() }, Modifier.fillMaxWidth(), enabled = !already) {
-                    Text(if (already) "Already in your sources" else "Add ${choice.source.name}" + if (choice.source.topic == Topic.SHORTS) " Shorts" else "")
+                Button({ onAdd(choice.source.let { if (asShorts) Shorts.source(it.id.drop(3), it.name, it.icon, builtIn = false, subject) else it.copy(topic = topic) }); onClose() }, Modifier.fillMaxWidth(), enabled = !already) {
+                    Text(if (already) "Already in your sources" else "Add ${choice.source.name}" + if (asShorts) " Shorts" else "")
                 }
             }
         }

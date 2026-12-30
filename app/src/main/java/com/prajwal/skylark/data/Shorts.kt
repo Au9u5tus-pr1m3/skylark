@@ -4,11 +4,12 @@ package com.prajwal.skylark.data
 enum class Subject(val label: String, val main: Boolean = false) {
     /** Channels added by hand. */
     YOURS("Added by you", true),
-    SCIENCE("Science", true),
-    SPACE("Space", true),
-    ART("Art", true),
+    GAMES("Games", true),
     AI("AI & tech", true),
-    GAMES("Game dev", true),
+    ART("Art", true),
+    COMEDY("Comedy"),
+    SPACE("Space", true),
+    SCIENCE("Science", true),
     ENGINEERING("Engineering", true),
     FILM("Photo & film"),
     MUSIC("Music"),
@@ -18,7 +19,7 @@ enum class Subject(val label: String, val main: Boolean = false) {
 }
 
 /**
- * The channels whose Shorts are there from the start. On 30 December 2026, three Shorts from each were checked: upright,
+ * The channels whose Shorts are there from the start. On 30 December 2026 three Shorts from each were checked: upright,
  * and allowed to play in other apps.
  */
 object Shorts {
@@ -177,6 +178,54 @@ object Shorts {
             "StayAtHomeDev" to "UCDshKIMtFjYreCzApleuV8w",
             "GDQuest" to "UCxboW7x0jZqFdvMdCFKTMsQ",
             "TodePond" to "UCaXh9z3or5QbM0HPGen2Quw",
+            "Rockstar Games" to "UC6VcWc1rAoWdBCM0JxrRQ3A",
+            "Alan Becker" to "UCbKWv2x9t6u8yZoB3KcPtnw",
+            "DarkViperAU" to "UCV6mNrW8CrmWtcxWfQXy11g",
+            "Summoning Salt" to "UCtUbO6rBht0daVIOGML3c8w",
+            "The Game Theorists" to "UCo_IB5145EVNcf8hw1Kku7w",
+            "Boundary Break" to "UCHTnEwQKNwm49CQeCVZogMw",
+            "Modern Vintage Gamer" to "UCjFaPUcJU1vwk193mnW_w1w",
+            "PlayStation" to "UC-2Y8dQb0S6DtpxNgAKoJKA",
+            "Xbox" to "UCjBp_7RuDBUYbd1LegWEJ8g",
+            "Nintendo of America" to "UCGIY_O-8vW4rfX98KlMkvRg",
+            "IGN" to "UCKy1dAqELo0zrOtPkf0eTMw",
+            "GameSpot" to "UCbu2SsF-Or3Rsn3NxqODImw",
+            "PC Gamer" to "UCgaPRP68bbyHnfkPhWWBrNw",
+            "Outside Xbox" to "UCKk076mm-7JjLxJcFSXIPJA",
+        ),
+        Subject.COMEDY to listOf(
+            "Taskmaster" to "UCT5C7yaO3RVuOgwP8JVAujQ",
+            "BBC Comedy Greats" to "UC7foTxErVJKorAitAcJuqDA",
+            "BBC Comedy" to "UC_NT0EK1f9CoWnzPJV1pj1A",
+            "Channel 4 Comedy" to "UCQqaNnVhS1w_iTeFaIJsXog",
+            "Live At The Apollo" to "UCodptbjdNf75jEmin8sFZrg",
+            "Mock The Week" to "UC9Ta8RQydQwHdFwzYt9cnYg",
+            "Michael McIntyre" to "UCUFrBvQ96A-KeU6NgpemQXA",
+            "Russell Howard" to "UCnLxFpGiCi-u3RLx9uF8bOg",
+            "Foil Arms and Hog" to "UCzb-6smlTg5UPirLdsdQ_cQ",
+            "Mr Bean" to "UCkAGrHCLFmlK3H2kd6isipg",
+            "Saturday Night Live" to "UCqFzWxSCi39LnW1JKFR3efg",
+            "Key & Peele" to "UCdN4aXTrHAtfgbVG9HjBmxQ",
+            "Comedy Central" to "UCUsN5ZwHx2kILm84-jPDeXw",
+            "Comedy Central UK" to "UCsv4YOF2RBYh0NQ1vuHQ-hg",
+            "Netflix Is A Joke" to "UCObk_g1hQBy0RKKriVX_zOQ",
+            "Just For Laughs" to "UCqq3PZwp8Ob8_jN0esCunIw",
+            "Dry Bar Comedy" to "UCvlVuntLjdURVD3b3Hx7kxw",
+            "Jim Gaffigan" to "UCNhLt0Z5VL_9dcR27wnbQhA",
+            "Gabriel Iglesias" to "UCUxc0iEpV8wZV4WLOui0RwQ",
+            "Trevor Noah" to "UC8bTQzxgvKkXDAaWkeuUlkg",
+            "Kenny Sebastian" to "UCzNq9i-DlDDBLjPerVzJW-A",
+            "Ryan George" to "UCh9IfI45mmk59eDvSWtuuhQ",
+            "Julie Nolke" to "UCy0Pr5u-MwGXXzp_GDd4m_g",
+            "Daniel Thrasher" to "UCnZx--LpG2spgmlxOcC-DRA",
+            "CrackerMilk" to "UCMn-zv1SE-2y6vyewscfFqw",
+            "Viva La Dirt League" to "UCchBatdUMZoMfJ3rIzgV84g",
+            "Zach King" to "UCq8DICunczvLuJJq414110A",
+            "The Office" to "UCa90xqK2odw1KV5wHU9WRhg",
+            "Parks and Recreation" to "UC084FSD0cO4ZOS5SonULRCQ",
+            "Simon’s Cat" to "UCH6vXjt-BA7QHl0KnfL-7RQ",
+            "ProZD" to "UC6MFZAOHXlKK1FI7V0XQVeA",
+            "CalebCity" to "UCI1XS_GkLGDOgf8YLaaXNRA",
         ),
         Subject.ENGINEERING to listOf(
             "Real Engineering" to "UCR1IuLEqb6UEA_zQ81kwXfg",
@@ -262,13 +311,17 @@ object Shorts {
     /** The UUSH playlist is a channel's Shorts and nothing else. */
     fun feed(channelId: String) = "https://www.youtube.com/feeds/videos.xml?playlist_id=UUSH${channelId.removePrefix("UC")}"
 
-    /** Kept apart from the same channel's longer videos, so that either can be switched off. */
-    fun source(channelId: String, name: String, icon: String?, builtIn: Boolean) =
-        Source("sh-$channelId", name, Topic.SHORTS, Kind.YOUTUBE, feed(channelId), builtIn = builtIn, icon = icon)
+    /**
+     * Kept apart from the same channel's longer videos, so that either can be switched off. A channel added by hand
+     * carries its subject in its id, where every one of its Shorts can find it.
+     */
+    fun source(channelId: String, name: String, icon: String?, builtIn: Boolean, subject: Subject = Subject.YOURS) =
+        Source("sh-$channelId" + if (builtIn || subject == Subject.YOURS) "" else "~${subject.name}", name, Topic.SHORTS, Kind.YOUTUBE, feed(channelId), builtIn = builtIn, icon = icon)
 
     val sources: List<Source> = channels.values.flatten().map { (name, id) -> source(id, name, Icons[id], builtIn = true) }
 
     private val subjects = channels.flatMap { (subject, them) -> them.map { "sh-${it.second}" to subject } }.toMap()
 
-    fun subjectOf(sourceId: String): Subject = subjects[sourceId] ?: Subject.YOURS
+    fun subjectOf(sourceId: String): Subject =
+        subjects[sourceId] ?: subjects[sourceId.substringBefore('~')] ?: sourceId.substringAfter('~', "").let { name -> Subject.entries.find { it.name == name } } ?: Subject.YOURS
 }

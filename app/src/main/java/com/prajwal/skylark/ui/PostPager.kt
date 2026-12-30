@@ -41,11 +41,15 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.round
+
+/** What there is to play on a post, and whether the post has come to rest. */
+private data class Playable(val postId: String?, val video: String?, val again: Boolean, val atRest: Boolean = false)
 
 /** How far a slow drag has to go to count as meant, as part of the screen. Changing topic takes more. */
 private const val ENOUGH = .18f
@@ -138,8 +142,8 @@ fun Modifier.changesTopic(topics: PagerState): Modifier {
 }
 
 /**
- * Posts, one to a screen. While it is the page being looked at, it also runs the video player: a post's video starts
- * when the post comes to rest, and stops the moment the next post is the nearer one.
+ * Posts, one to a screen. While it is the page being looked at, it also runs the video players: a post's video starts
+ * and the last one stops the moment the post is the nearer one, and the next video gets ready meanwhile.
  */
 @Composable
 fun PostPager(
@@ -155,19 +159,35 @@ fun PostPager(
     val now by rememberUpdatedState(reel)
     val stage = reel.stage
     fun postAt(i: Int) = (current.getOrNull(i) as? FeedItem.Entry)?.story?.lead
+    fun playableAt(i: Int) = postAt(i).let { p -> Playable(p?.id, p?.let(now::videoIn), p?.isShort == true) }
 
     if (active) {
         LaunchedEffect(pager, stage) {
             val index by derivedStateOf { current.indexOfFirst { it.key == stage.postId } }
             stage.shift = { Offset(sideways(), (index - pager.currentPage - pager.currentPageOffsetFraction) * pager.layoutInfo.pageSize + down()) }
-            snapshotFlow { postAt(pager.settledPage)?.let { p -> Triple(p.id, now.videoIn(p), p.isShort) } }.distinctUntilChanged().collectLatest { here ->
-                if (here?.first != stage.postId) stage.stop()
-                val video = here?.second ?: return@collectLatest
-                delay(280)
-                stage.play(here.first, video, again = here.third)
+            // A video that is ready starts as soon as its post is the nearer one, so that it is under way by the time the post
+            // comes to rest. Any other waits for that rest, or flicking past a dozen posts would load a dozen videos.
+            snapshotFlow { playableAt(pager.currentPage).copy(atRest = pager.settledPage == pager.currentPage) }.distinctUntilChanged().collectLatest { (post, video, again, atRest) ->
+                if (post != stage.postId) stage.stop()
+                if (post == null || video == null) return@collectLatest
+                if (!stage.has(post)) { if (atRest) delay(120) else return@collectLatest }
+                stage.play(post, video, again)
             }
         }
-        LaunchedEffect(pager, stage) { snapshotFlow { postAt(pager.currentPage)?.id }.collect { if (it != stage.postId) stage.stop() } }
+        // While one plays, or while there is none to play, the next one coming up gets ready.
+        LaunchedEffect(pager, stage) {
+            snapshotFlow {
+                val at = pager.settledPage
+                if (stage.postId != null && !stage.showing && stage.problem == null) null
+                else (at + 1..at + 2).map(::playableAt).firstOrNull { it.video != null }
+            }.distinctUntilChanged().collectLatest { next ->
+                if (next == null) return@collectLatest
+                delay(350)
+                // The first time, this takes long enough to be felt in the middle of a swipe.
+                snapshotFlow { pager.isScrollInProgress }.first { !it }
+                stage.prepare(next.postId!!, next.video!!, next.again)
+            }
+        }
         // A post counts as seen once it has been on screen for most of a second, so flicking past does not count.
         LaunchedEffect(pager) { snapshotFlow { current.getOrNull(pager.settledPage) }.distinctUntilChanged().collectLatest { delay(700); it?.let { i -> onSeen(listOf(i)) } } }
         LaunchedEffect(pager) {

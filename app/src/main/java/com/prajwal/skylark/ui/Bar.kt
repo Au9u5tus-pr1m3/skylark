@@ -9,7 +9,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -41,12 +44,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prajwal.skylark.R
+import com.prajwal.skylark.data.Subject
 import com.prajwal.skylark.data.Topic
 import com.prajwal.skylark.media.NowPlaying
 
@@ -83,6 +89,28 @@ fun FloatingBar(place: Place, onPlace: (Place) -> Unit, modifier: Modifier = Mod
         }
         beside()
     }
+
+val StripHeight = 38.dp
+
+/** Which Shorts to show: all of them, or only those about one subject. */
+@Composable
+fun SubjectStrip(subjects: List<Subject>, current: Subject?, scroll: ScrollState, onPick: (Subject?) -> Unit, modifier: Modifier = Modifier) = Row(
+    modifier.widthIn(max = 470.dp).fillMaxWidth().padding(horizontal = 18.dp).height(StripHeight).glass().clip(CircleShape).horizontalScroll(scroll).padding(horizontal = 3.dp),
+) {
+    val dark = LocalDark.current
+    // What is chosen moves to the middle, where there is more to be seen on both sides of it.
+    val middles = remember { HashMap<Subject?, Int>() }
+    LaunchedEffect(current) { middles[current]?.let { scroll.animateScrollTo(it - scroll.viewportSize / 2) } }
+    (listOf(null) + subjects).forEach { s ->
+        val on = s == current
+        val fill by animateColorAsState(if (!on) Color.Transparent else if (dark) Color.White.copy(alpha = .17f) else Color.Black.copy(alpha = .085f), tween(180), label = "fill")
+        val ink by animateColorAsState(if (on) Topic.SHORTS.tint else MaterialTheme.colorScheme.onSurface, tween(180), label = "ink")
+        // The whole height answers to a finger, though only part of it is coloured in.
+        Box(Modifier.onPlaced { middles[s] = (it.positionInParent().x + it.size.width / 2).toInt() }.fillMaxHeight().selectable(on, remember { MutableInteractionSource() }, null, role = Role.Tab) { onPick(s) }.padding(vertical = 4.dp).clip(CircleShape).background(fill).padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
+            Text(s?.label ?: "All", style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
+        }
+    }
+}
 
 /** Grows out of the button that opens it. */
 @Composable

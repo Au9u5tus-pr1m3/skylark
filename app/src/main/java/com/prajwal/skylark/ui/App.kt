@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -96,7 +97,10 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.prajwal.skylark.R
 import com.prajwal.skylark.data.FeedItem
 import com.prajwal.skylark.data.Post
+import com.prajwal.skylark.data.Shorts
 import com.prajwal.skylark.data.Story
+import com.prajwal.skylark.data.Subject
+import com.prajwal.skylark.data.Topic
 import com.prajwal.skylark.media.VideoStage
 import com.prajwal.skylark.reader.ArticleSheet
 import com.prajwal.skylark.reader.openOutside
@@ -177,6 +181,11 @@ fun App(vm: FeedViewModel) {
     val reel = Reel(stage, sheet, actions, savedIds, concert, vm.videos, room)
     val icons = remember(sources) { sources.mapNotNull { s -> s.icon?.let { s.id to it } }.toMap() }
     val pane = rememberLayerBackdrop()
+    // What there are Shorts about, with the channels added without a subject at the end.
+    val subjects = remember(sources) { sources.filter { it.topic == Topic.SHORTS && it.enabled }.map { Shorts.subjectOf(it.id) }.distinct().sortedWith(compareBy({ it == Subject.YOURS }, { it })) }
+    val strip = place == Place.HOME && shelf == null && topic == Topic.SHORTS && subjects.size > 1
+    val stripScroll = rememberScrollState()
+    LaunchedEffect(subjects, state.subject) { if (state.subject != null && subjects.isNotEmpty() && state.subject !in subjects) vm.chooseShorts(null) }
 
     BackHandler(place != Place.HOME || places.topics.currentPage != 0) { if (place != Place.HOME) place = Place.HOME else scope.launch { places.topics.animateScrollToPage(0) } }
     if (shelf != null) BackHandler { stage.stop(); shelf = null }
@@ -186,7 +195,7 @@ fun App(vm: FeedViewModel) {
         LocalPane provides pane, LocalIcons provides icons,
         LocalOpenVideo provides { id -> (reading?.post?.takeIf { it.id == id } ?: vm.post(id) ?: saved.find { it.id == id })?.let { p -> reel.videoIn(p)?.let { actions.outside(p.onYouTube(it)) } } },
     ) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).feelsEveryMove()) {
             Box(Modifier.fillMaxSize().layerBackdrop(pane)) {
                 // Nothing on the page may look through glass at the page it is part of.
                 CompositionLocalProvider(LocalPane provides null) {
@@ -232,13 +241,17 @@ fun App(vm: FeedViewModel) {
                     when (place) {
                         Place.HOME -> Box {
                             val tint = topic?.tint ?: MaterialTheme.colorScheme.primary
-                            GlassButton(topic.icon, "Topics. Showing ${topic.title}", size = BarHeight, tint = tint) { menu = !menu }
+                            GlassButton(topic.icon, "Topics. Showing ${topic.title}" + if (strip && state.subject != null) ": ${state.subject?.label}" else "", size = BarHeight, tint = tint) { menu = !menu }
                             if (state.pulled) CircularProgressIndicator(Modifier.matchParentSize().padding(2.dp), color = tint, strokeWidth = 2.5.dp, trackColor = Color.Transparent)
                         }
                         Place.SAVED -> if (shelf != null) GlassButton(R.drawable.ic_back, "Back to saved", size = BarHeight) { stage.stop(); shelf = null } else GlassButton(R.drawable.ic_search, "Search saved posts", size = BarHeight) { searches++ }
                         Place.SOURCES -> GlassButton(R.drawable.ic_add, "Add source", size = BarHeight) { adding = true }
                     }
                 }
+                AnimatedVisibility(
+                    strip, Modifier.align(Alignment.BottomCenter).padding(bottom = under + BarHeight + 8.dp + lift).then(away),
+                    enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut(),
+                ) { SubjectStrip(subjects, state.subject, stripScroll, { if (it != state.subject) stage.stop(); vm.chooseShorts(it) }) }
                 AnimatedVisibility(
                     concert != null, Modifier.align(Alignment.BottomCenter).padding(bottom = under + BarHeight + 10.dp).then(away),
                     enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
@@ -263,7 +276,7 @@ fun App(vm: FeedViewModel) {
 
             message?.let { m ->
                 LaunchedEffect(m) { delay(5_000); if (message === m) message = null }
-                Pill(m.text, Modifier.align(Alignment.BottomCenter).padding(bottom = under + BarHeight + 14.dp + lift).zIndex(MESSAGE), action = m.action) { m.onAction(); message = null }
+                Pill(m.text, Modifier.align(Alignment.BottomCenter).padding(bottom = under + BarHeight + 14.dp + lift + if (strip) StripHeight + 8.dp else 0.dp).zIndex(MESSAGE), action = m.action) { m.onAction(); message = null }
             }
         }
         viewing?.let { p -> ArtworkViewer(p, { viewing = null }) { viewing = null; actions.read(p) } }
@@ -271,7 +284,15 @@ fun App(vm: FeedViewModel) {
 }
 
 /**
- * The one player, lined up with the post it belongs to, or parked at the top while that post's article is open.
+ * A move of the finger is passed over when nothing it touches sees it anywhere else than before. For whatever moves along
+ * with the finger, like a video or an article, that can be every other move, and then it lags behind at half the speed.
+ * This goes around all of it and stays put, so that every move counts.
+ */
+internal fun Modifier.feelsEveryMove() = pointerInput(Unit) {}
+
+/**
+ * The players. The one that is on is lined up with the post it belongs to, or parked at the top while that post's article
+ * is open. The other waits behind the page.
  *
  * @param places the feeds it is over, if any. Whatever a finger can do to a feed, it can do from here.
  */
@@ -279,25 +300,34 @@ fun App(vm: FeedViewModel) {
 @Composable
 internal fun Player(stage: VideoStage, sheet: SheetState, dock: Float, pager: PagerState?, places: FeedPlaces? = null, onRefresh: () -> Unit = {}) {
     if (stage.fullScreen.active) BackHandler { stage.fullScreen.exit() }
-    val frame = stage.frame ?: return
     val docked by remember(sheet) { derivedStateOf { sheet.up } }
     val follow = when {
         docked -> Modifier.draggable(rememberDraggableState { sheet.drag(it) }, Orientation.Vertical, onDragStopped = { sheet.settle(it) })
         pager != null -> (places?.pull?.let { Modifier.pullToRefresh(places.held, it, onRefresh = places.onPulled(onRefresh)) } ?: Modifier).movesFeed(pager)
         else -> Modifier
     }
-    val slot = stage.slot
-    Box(
-        // Until it has something to show it gets ready out of sight, behind the page.
-        Modifier.zIndex(if (!stage.showing) OUT_OF_SIGHT else if (docked) OVER_ARTICLE else UNDER_BAR)
-            .offset {
-                if (stage.postId == null) IntOffset(0, -40_000)
-                else lerp(slot.topLeft + stage.shift(), Offset(slot.left, dock), sheet.progress).round()
-            }
-            .then(with(LocalDensity.current) { Modifier.size(slot.width.toDp().coerceAtLeast(1.dp), slot.height.toDp().coerceAtLeast(1.dp)) })
-            .then(if (places != null && !docked) Modifier.changesTopic(places.topics) else Modifier)
-            .then(follow),
-    ) { key(frame) { AndroidView({ frame }, Modifier.fillMaxSize()) } }
+    // Both answer to a finger in the same way, as a swipe that began on one goes on when the other has taken over.
+    val touch = (if (places != null && !docked) Modifier.changesTopic(places.topics) else Modifier).then(follow)
+    stage.decks.forEach { deck ->
+        val frame = deck.frame ?: return@forEach
+        val on = stage.isOn(deck)
+        val slot = deck.slot
+        key(deck) {
+            Box(
+                // Until it has something to show it gets ready out of sight, behind the page.
+                Modifier.zIndex(if (!on || !stage.showing) OUT_OF_SIGHT else if (docked) OVER_ARTICLE else UNDER_BAR)
+                    .offset {
+                        when {
+                            on -> lerp(slot.topLeft + stage.shift(), Offset(slot.left, dock), sheet.progress).round()
+                            deck.postId != null -> slot.topLeft.round()
+                            else -> IntOffset(0, -40_000)
+                        }
+                    }
+                    .then(if (slot.isEmpty) Modifier.fillMaxSize() else with(LocalDensity.current) { Modifier.size(slot.width.toDp(), slot.height.toDp()) })
+                    .then(touch),
+            ) { key(frame) { AndroidView({ frame }, Modifier.fillMaxSize()) } }
+        }
+    }
 }
 
 /** Short messages at the top: which topic this is just after changing it, new stories waiting, and being offline. */

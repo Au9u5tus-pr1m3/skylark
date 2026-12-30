@@ -82,6 +82,7 @@ import com.prajwal.skylark.feed.FeedParser
 import com.prajwal.skylark.media.NowPlaying
 import com.prajwal.skylark.media.Problem
 import com.prajwal.skylark.media.VideoStage
+import kotlinx.coroutines.delay
 
 /** Everything a post can ask for, so pages need no knowledge of where the answers come from. */
 class PostActions(
@@ -108,6 +109,9 @@ class Reel(
     val room: PaddingValues,
 ) {
     fun videoIn(post: Post) = post.videoId ?: videos[post.id]
+
+    /** The same, with more room kept clear at the bottom. */
+    fun raised(by: Dp) = Reel(stage, sheet, actions, saved, concert, videos, PaddingValues(top = room.calculateTopPadding(), bottom = room.calculateBottomPadding() + by))
 }
 
 /** Each source's own icon, by source. */
@@ -314,7 +318,11 @@ private fun Modifier.uprightShape() = layout { child, limits ->
 private fun BoxScope.VideoSlot(post: Post, video: String, stage: VideoStage, page: () -> LayoutCoordinates?) {
     val mine = stage.postId == post.id
     var place by remember { mutableStateOf(Rect.Zero) }
-    LaunchedEffect(mine, place) { if (mine) stage.slot = place }
+    val held = stage.has(post.id)
+    LaunchedEffect(held, place) { if (held) stage.settle(post.id, place) }
+    // Most start so soon that a sign of loading would only be a flicker.
+    var slow by remember(video) { mutableStateOf(false) }
+    LaunchedEffect(mine) { slow = false; if (mine) { delay(700); slow = true } }
     // The first choice of thumbnail exists for most videos, the second for all of them.
     var best by remember(video) { mutableStateOf(true) }
     val still = if (post.isShort) (if (best) FeedParser.uprightThumbnail(video) else "https://i.ytimg.com/vi/$video/hq720.jpg") else if (best) "https://i.ytimg.com/vi/$video/maxresdefault.jpg" else FeedParser.thumbnail(video)
@@ -327,8 +335,7 @@ private fun BoxScope.VideoSlot(post: Post, video: String, stage: VideoStage, pag
         val problem = stage.problem.takeIf { mine }
         when {
             problem != null -> Trouble(problem, stage) { stage.retry() }
-            !mine -> PlayBadge(false)
-            else -> AnimatedVisibility(!stage.showing, enter = fadeIn(), exit = fadeOut()) { CircularProgressIndicator(Modifier.size(38.dp), color = Color.White, strokeWidth = 3.dp) }
+            mine -> AnimatedVisibility(slow && !stage.showing, enter = fadeIn(), exit = fadeOut()) { CircularProgressIndicator(Modifier.size(38.dp), color = Color.White, strokeWidth = 3.dp) }
         }
     }
 }
@@ -437,8 +444,8 @@ private val commentCount = Regex("""and ([\d,]+) comments? on Hacker News""")
 private fun Buttons(post: Post, hasVideo: Boolean, reel: Reel, size: Dp = 48.dp) {
     val actions = reel.actions
     val playing = reel.stage.postId == post.id
-    // Among Shorts it is always there, so that the rest of the row stays put when one starts.
-    if (hasVideo && (playing || post.isShort) && !(playing && reel.stage.problem != null))
+    // There before the video starts too, as nothing should move when it does.
+    if (hasVideo && !(playing && reel.stage.problem != null))
         FrostButton(if (reel.stage.muted) R.drawable.ic_sound_off else R.drawable.ic_sound_on, if (reel.stage.muted) "Turn sound on" else "Turn sound off", size = size) { reel.stage.toggleSound() }
     val saved = post.id in reel.saved
     FrostButton(if (saved) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark, if (saved) "Remove from saved" else "Save", size = size, tint = if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) { actions.save(post) }

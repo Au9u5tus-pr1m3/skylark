@@ -22,6 +22,7 @@ jobs:
       - name: Version
         run: echo "VERSION_NAME=${VERSION:-0.0.${GITHUB_RUN_NUMBER}}" >> "$GITHUB_ENV"
         env: { VERSION: "${{ inputs.version }}" }
+      - run: node tools/check_player.js app/src/main/java/com/prajwal/skylark/media/VideoStage.kt "$GITHUB_RUN_NUMBER"
       - run: ./gradlew testDebugUnitTest assembleRelease
       - run: mv app/build/outputs/apk/release/app-release.apk skylark-${VERSION_NAME}.apk
       - uses: actions/upload-artifact@v7

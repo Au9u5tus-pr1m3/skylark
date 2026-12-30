@@ -5,6 +5,7 @@ import com.prajwal.skylark.data.Post
 import com.prajwal.skylark.data.Shorts
 import com.prajwal.skylark.data.Source
 import com.prajwal.skylark.data.Story
+import com.prajwal.skylark.data.Subject
 import com.prajwal.skylark.data.Topic
 import kotlin.random.Random
 
@@ -115,9 +116,11 @@ object FeedBuilder {
     /**
      * A topic shows everything recent, seen or not, so a story can be found again. Shorts are the exception: there are
      * always more, so the seen ones wait at the very end.
+     *
+     * @param subject for Shorts, the only subject wanted.
      */
-    fun topic(topic: Topic, posts: List<Post>, sources: List<Source>, seen: Set<String>, now: Long, seed: Int): List<FeedItem> {
-        val mine = posts.filter { it.topic == topic }
+    fun topic(topic: Topic, posts: List<Post>, sources: List<Source>, seen: Set<String>, now: Long, seed: Int, subject: Subject? = null): List<FeedItem> {
+        val mine = posts.filter { it.topic == topic && (subject == null || topic != Topic.SHORTS || Shorts.subjectOf(it.sourceId) == subject) }
         return when {
             topic.isNews -> news(mine, sources, now).map { FeedItem.Entry(it) } + FeedItem.CaughtUp
             topic == Topic.SHORTS -> mine.partition { it.id !in seen }.let { (new, old) -> shorts(new, now, seed) + shorts(old, now, seed) }.map { FeedItem.Entry(it) }

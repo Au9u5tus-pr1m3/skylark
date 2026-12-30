@@ -1,9 +1,12 @@
 package com.prajwal.skylark
 
+import android.webkit.WebView
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.prajwal.skylark.data.FeedItem
 import com.prajwal.skylark.data.Post
+import com.prajwal.skylark.data.Shorts
+import com.prajwal.skylark.data.Subject
 import com.prajwal.skylark.data.Topic
 import com.prajwal.skylark.ui.FeedViewModel
 import kotlinx.coroutines.runBlocking
@@ -36,8 +39,13 @@ class TourTest {
 
     private val vm by lazy { onMain { ViewModelProvider(app)[FeedViewModel::class.java] } }
     private fun webs() = onMain { app.window.decorView.webViews() }
-    private fun player() = webs().firstOrNull { it.video().optString("id") != "" }
+    private fun WebView.address() = ask("JSON.stringify({ at: location.href })").optString("at")
+    /** The app has two players: one is on, and the other holds the next video. An article is in a web view too. */
+    private fun player() = webs().firstOrNull { it.video().optBoolean("on") }
+    private fun site() = webs().firstOrNull { it.address().run { startsWith("http") && "com.prajwal.skylark" !in this } }
     private fun video(): JSONObject = player()?.video() ?: JSONObject().put("none", true)
+    private fun ready() = webs().map { it.video().optString("ready") }.filter { it.isNotEmpty() }
+    private fun playing() = webs().count { it.video().plays() }
     private fun full() = player()?.ask("JSON.stringify({ full: !!document.fullscreenElement })")?.optBoolean("full") == true
     private fun JSONObject.plays() = !optBoolean("none") && !optBoolean("paused", true)
     private fun posts(topic: Topic?): List<Post> = vm.state.value.feeds!![topic]!!.filterIsInstance<FeedItem.Entry>().map { it.story.lead }
@@ -104,13 +112,13 @@ class TourTest {
         shell("input swipe ${handle.centerX()} ${handle.centerY()} ${handle.centerX()} ${(size.y * .45).toInt()} 420")
         picture("08-article-rising")
         val opened = await("Close article") != null
-        soon(40) { webs().any { w -> w !== player() && w.ask("JSON.stringify({ n: document.body ? document.body.innerText.length : 0 })").optInt("n") > 500 } }
+        soon(40) { site()?.ask("JSON.stringify({ n: document.body ? document.body.innerText.length : 0 })")?.optInt("n", 0).let { (it ?: 0) > 500 } }
         shot("09-article-under-video", 3000)
         v = video(); player()?.let { w -> onMain { w.getLocationOnScreen(p) } }; note("reading: $v at ${p.toList()}")
         check("the article is open", opened)
         check("its video sits at the top: ${p[1]}", p[1] in 1..size.y / 12)
         check("and played on without a break", v.plays() && v.optDouble("at") > at + 4)
-        val site = webs().firstOrNull { it !== player() }
+        val site = site()
         note("site: ${site?.ask("JSON.stringify({ at: location.href, h: innerHeight, scroll: scrollY })")}")
         swipe(.5, .8, .5, .45, 300); shot("10-article-scrolled")
         note("site: ${site?.ask("JSON.stringify({ h: innerHeight, scroll: scrollY })")}")
@@ -152,7 +160,7 @@ class TourTest {
     }
 
     /** Shorts, where nearly every touch lands on the video itself. */
-    @Test(timeout = 480_000) fun shorts() {
+    @Test(timeout = 720_000) fun shorts() {
         assertTrue("posts arrive", await("Share", 90) != null)
         val mix = home().take(20)
         note("for you: " + mix.joinToString("") { if (it.isShort) "s" else if (it.topic.isNews) "N" else "i" })
@@ -172,19 +180,58 @@ class TourTest {
 
         fun place() = posts(Topic.SHORTS).indexOf(postInView(Topic.SHORTS))
         for ((speed, ms) in listOf("slow" to 900, "quick" to 160)) {
-            val from = place(); val before = video().optString("id")
-            swipe(.5, middle, .52, middle - .3, ms)
+            val from = place(); val before = video().optString("id"); val after = posts(Topic.SHORTS)[from + 1].videoId
+            check("while one plays, the next is ready and waits", soon { ready() == listOf(after) } && playing() == 1)
+            swipe(.5, middle, .52, middle - .3, ms, 0)
+            val letGo = System.currentTimeMillis()
             check("a $speed swipe up on the video brings the next one, playing", soon { video().let { it.plays() && it.optString("id") != before } } && place() == from + 1)
+            val took = video().optLong("began") - letGo
+            check("it had only to start: ${took} ms after letting go, where fetching it takes $FETCHING", video().optString("id") == after && took < FETCHING)
         }
+
+        // A video moves along with the finger, which makes it easy to lose half of the finger's steps.
+        soon { video().plays() }
+        fun top() = player()?.let { w -> onMain { w.getLocationOnScreen(p) }; p[1] } ?: -1
+        val rest = top()
+        val moved = drag(.5, middle + .1, -8, 30) { top() - rest }
+        check("the video keeps up with the finger: $moved of -240", moved in -240..-210)
+        check("and falls back", soon { top() == rest } && place() == 2)
+
         // Flick after flick, as anyone would.
-        val steps = (0..9).map { n -> val from = place(); swipe(.5, middle + .1, .54, middle - .15, 90 + 12 * n, 500); soon(6) { place() == from + 1 }; place() - from }
+        var most = 0
+        val steps = (0..9).map { n -> val from = place(); swipe(.5, middle + .1, .54, middle - .15, 90 + 12 * n, 500); most = maxOf(most, playing()); soon(6) { place() == from + 1 }; most = maxOf(most, playing()); place() - from }
         check("ten flicks, ten Shorts: $steps", steps.all { it == 1 } && !full())
+        check("and never two playing at once", most <= 1)
         swipe(.5, middle - .15, .48, middle + .2, 150)
         check("and down goes back", soon { place() == 11 && video().plays() }); shot("41-short-again")
 
         soon { video().optDouble("at") > 4 }
         player()?.ask("(player.end(), '{}')")
         check("it starts over when it ends: ${video()}", soon(8) { video().let { it.plays() && it.optDouble("at") < 3 } })
+
+        // Out of the app and back.
+        shell("input keyevent 3")
+        check("it stops when the app is left", soon { playing() == 0 })
+        shell("am start -f 0x30000000 -n ${app.packageName}/${MainActivity::class.java.name}")
+        check("and goes on when it is opened again", soon { video().plays() && find("Topics. Showing Shorts") != null })
+
+        // One subject at a time.
+        check("a row of subjects", tap("Games") && await("Topics. Showing Shorts: Games") != null)
+        fun about() = posts(Topic.SHORTS).map { Shorts.subjectOf(it.sourceId) }.toSet()
+        check("only games: ${about()}", about() == setOf(Subject.GAMES))
+        check("the first of them plays", soon { place() == 0 && video().let { it.plays() && it.optString("id") == posts(Topic.SHORTS)[0].videoId } }); shot("41-games")
+        val lower = find("Games")!!.box.top
+        check("the row stays clear of the video", player()?.let { w -> onMain { w.getLocationOnScreen(p); p[1] + w.height } <= lower } == true)
+        check("the next game is ready too", soon { ready() == listOf(posts(Topic.SHORTS)[1].videoId) })
+        swipe(.5, middle, .52, middle - .3, 160); check("and comes next", soon { place() == 1 && video().plays() })
+        check("comedy", tap("Comedy") && await("Topics. Showing Shorts: Comedy") != null && about() == setOf(Subject.COMEDY) && soon { place() == 0 && video().plays() }); shot("41-comedy")
+        // The rest of the row is a swipe away.
+        val row = find("Comedy")!!.box.centerY().toDouble() / size.y
+        repeat(4) { if (find("Money") == null) swipe(.8, row, .2, row, 300) }; shot("41-row-scrolled")
+        check("the row scrolls, and the feed doesn't mind", find("Topics. Showing Shorts: Comedy") != null && place() == 0 && find("Money") != null)
+        repeat(4) { if (find("All") == null) swipe(.2, row, .9, row, 300) }
+        check("and all of them again", tap("All") && await("Topics. Showing Shorts") != null && about().size > 9 && soon { place() == 0 && video().plays() })
+        repeat(3) { val from = place(); swipe(.5, middle, .52, middle - .3, 160); soon { place() == from + 1 && video().plays() } }
 
         val last = video().optString("id")
         swipe(.25, timeline, .8, timeline + .003, 300)
@@ -217,7 +264,7 @@ class TourTest {
         swipe(.5, middle - .2, .5, middle + .2, 450, 0)
         check("pulling a Short down asks for new ones", soon(5) { vm.state.value.pulled }); shot("48-pulled", 0)
         check("and they arrive", soon(60) { vm.state.value.run { !pulled && this.edition > edition } })
-        check("the first one plays, back in its place", soon { place() == 0 && video().plays() } && player()?.let { w -> onMain { w.getLocationOnScreen(p) }; p[1] < size.y / 12 } == true)
+        check("the first one plays, back in its place", soon { place() == 0 && video().plays() } && top() in 1..size.y / 12)
         shot("49-new-edition")
         assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
     }

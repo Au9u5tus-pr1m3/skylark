@@ -182,20 +182,49 @@ class SwipeTest {
             val scope = androidx.compose.runtime.rememberCoroutineScope()
             sheet = androidx.compose.runtime.remember { SheetState(scope, false) {} }
             places = rememberFeedPlaces()
-            SkylarkTheme { androidx.compose.foundation.layout.Box { Screen(actions); Player(stage, sheet, 60f, places.here, places) { refreshes++ } } }
+            SkylarkTheme { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.feelsEveryMove()) { Screen(actions); Player(stage, sheet, 60f, places.here, places) { refreshes++ } } }
         }
         rest()
         repeat(2) { if (stage.postId == null) { feed.performTouchInput { swipeUp(durationMillis = 100) }; rest() } }
         assertNotNull(stage.postId)
         val touches = mutableListOf<Int>()
-        compose.runOnUiThread {
-            stage.pretendShowing()
-            (stage.frame as android.view.ViewGroup).addView(object : android.view.View(compose.activity) {
-                override fun onTouchEvent(e: android.view.MotionEvent): Boolean { touches += e.actionMasked; if (e.actionMasked == 0) parent.requestDisallowInterceptTouchEvent(true); return true }
-            }, android.view.ViewGroup.LayoutParams(-1, -1))
-        }
+        fun cover(frame: android.view.View?) = (frame as? android.view.ViewGroup)?.takeIf { it.childCount == 1 }?.addView(object : android.view.View(compose.activity) {
+            override fun onTouchEvent(e: android.view.MotionEvent): Boolean { touches += e.actionMasked; if (e.actionMasked == 0) parent.requestDisallowInterceptTouchEvent(true); return true }
+        }, android.view.ViewGroup.LayoutParams(-1, -1))
+        // The second player comes along once the first is showing something.
+        compose.runOnUiThread { stage.pretendShowing() }
+        rest()
+        compose.runOnUiThread { stage.decks.forEach { cover(it.frame) } }
         rest()
         return touches
+    }
+
+    @Test fun `the next video starts once its post is the nearer one, and the swipe goes on under the finger`() {
+        startWithPlayer()
+        assertEquals("h2", stage.postId)
+        assertTrue("the next one is ready", stage.has("h3"))
+        val second = stage.decks.single { it.postId == "h3" }
+        assertEquals("in its place already", stage.slot, second.slot)
+        val pager = places.here!!
+        fun part() = pager.currentPage + pager.currentPageOffsetFraction
+        val root = compose.onRoot()
+        fun move(steps: Int) { root.performTouchInput { repeat(steps) { advanceEventTime(16); moveBy(Offset(0f, -50f)) } }; compose.waitForIdle() }
+        root.performTouchInput { down(Offset(centerX, stage.slot.center.y)) }
+        move(25)
+        assertEquals("it keeps up with the finger", -1250f, stage.shift().y, 60f)
+        assertEquals("less than half of the next one is in view", "h2", stage.postId)
+        move(4)
+        assertEquals("more than half, at ${part()}", "h3", stage.postId)
+        assertTrue(stage.isOn(second))
+        assertEquals("where its post is just now", (3 - part()) * pager.layoutInfo.pageSize, stage.shift().y, 1f)
+        val was = part()
+        move(4)
+        assertEquals("the finger still has hold of the feed", was + 200f / pager.layoutInfo.pageSize, part(), .002f)
+        root.performTouchInput { up() }
+        rest()
+        assertEquals(3, at)
+        assertEquals("h3", stage.postId)
+        assertEquals(0f, stage.shift().y, .5f)
     }
 
     @Test fun `a swipe that starts on the video moves the feed`() {
@@ -219,6 +248,7 @@ class SwipeTest {
         // A tap is the player's. A touch let go far from where it began, with nothing in between, is nobody's.
         compose.runOnUiThread { stage.pretendShowing() }
         rest()
+        assertEquals("both players had their turn", 2, stage.decks.count { it.frame != null })
         touches.clear()
         root.performTouchInput { down(Offset(centerX, y)); advanceEventTime(60); up() }
         assertEquals(listOf(0, 1), touches)

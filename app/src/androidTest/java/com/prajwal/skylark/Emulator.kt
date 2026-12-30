@@ -88,6 +88,25 @@ fun swipe(x1: Double, y1: Double, x2: Double, y2: Double, ms: Int = 420, wait: L
     Thread.sleep(wait)
 }
 
+/** Moves a finger down the screen by whole pixels, a step at a time, and looks before letting go. */
+fun <T> drag(x: Double, y: Double, step: Int, steps: Int, look: () -> T): T {
+    val start = SystemClock.uptimeMillis()
+    fun send(action: Int, after: Int, down: Int) {
+        while (SystemClock.uptimeMillis() < start + after) Thread.sleep(1)
+        val e = MotionEvent.obtain(start, start + after, action, (size.x * x).toInt().toFloat(), ((size.y * y).toInt() + down).toFloat(), 0)
+        e.source = InputDevice.SOURCE_TOUCHSCREEN
+        ui.uiAutomation.injectInputEvent(e, false)
+        e.recycle()
+    }
+    send(MotionEvent.ACTION_DOWN, 0, 0)
+    for (i in 1..steps) send(MotionEvent.ACTION_MOVE, i * 24, i * step)
+    Thread.sleep(1500)
+    val seen = look()
+    send(MotionEvent.ACTION_UP, (SystemClock.uptimeMillis() - start).toInt() + 20, steps * step)
+    Thread.sleep(1500)
+    return seen
+}
+
 private val shots by lazy { File(ui.targetContext.getExternalFilesDir(null), "shots").apply { mkdirs() } }
 
 fun picture(name: String) = File(shots, "$name.png").outputStream().use { ui.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -105,6 +124,9 @@ fun WebView.ask(script: String): JSONObject {
     done.await(10, TimeUnit.SECONDS)
     return runCatching { JSONObject(JSONTokener(answer).nextValue() as String) }.getOrElse { JSONObject().put("answer", answer) }
 }
+
+/** How long the stand-in takes to fetch a video, in milliseconds. Long enough to tell it apart from a slow test machine. */
+const val FETCHING = 2000
 
 /**
  * A moving picture drawn as it plays, upright whenever [tall] says so. The emulator crashes when asked to decode a video
@@ -126,36 +148,46 @@ const val MOVING_PICTURE = """function movingPicture(clock, tall) {
 
 /**
  * YouTube turns test machines away, so this plays a stand-in through the app's own player page: everything except
- * YouTube's script is the real thing.
+ * YouTube's script is the real thing. Like the real one, it can play only once it has fetched what it was asked for.
  */
 fun useStandInVideo() {
     val script = """<script>
         $MOVING_PICTURE
         window.YT = { Player: function (id, o) {
-          var me = this, v = document.createElement('video'), vid = o.videoId, played = 0, since = 0;
+          var me = this, v = document.createElement('video'), vid = o.videoId, played = 0, since = 0, state = -1, fetched = 0, going = 0;
           me.at = function () { return played + (since ? (performance.now() - since) / 1000 : 0); };
           v.srcObject = movingPicture(me.at, function () { return innerHeight > innerWidth; }); v.playsInline = true; v.id = 'player'; v.style.cssText = 'display:block;width:' + o.width + ';height:' + o.height + ';object-fit:contain;background:#000';
           document.getElementById(id).replaceWith(v);
-          function say(n) { o.events.onStateChange({ data: n }); }
+          function say(n) { state = n; if (n === 1) me.began = Date.now(); o.events.onStateChange({ data: n }); }
           function hold() { if (since) played = me.at(); since = 0; }
+          function take(id) { clearTimeout(going); vid = id; played = 0; since = 0; fetched = performance.now() + $FETCHING; }
+          function go() {
+            clearTimeout(going);
+            going = setTimeout(function () { if (v.paused) v.play(); else if (!since) { since = performance.now(); say(1); } }, Math.max(0, fetched - performance.now()));
+          }
           v.onplaying = function () { if (!since) since = performance.now(); say(1); }; v.onpause = function () { hold(); say(2); };
           me.getVideoData = function () { return { video_id: vid }; };
-          me.loadVideoById = function (n) { vid = n; played = 0; since = since ? performance.now() : 0; say(-1); if (v.paused) v.play(); else say(1); };
+          me.getPlayerState = function () { return state; };
+          me.loadVideoById = function (n) { take(n); say(-1); say(3); go(); };
+          me.cueVideoById = function (n) { take(n); v.pause(); say(5); };
           me.seekTo = function (n) { played = n; since = since ? performance.now() : 0; };
           me.end = function () { v.pause(); say(0); };
-          me.stopVideo = function () { v.pause(); played = 0; say(5); };
-          me.playVideo = function () { v.play(); }; me.pauseVideo = function () { v.pause(); };
+          me.stopVideo = function () { clearTimeout(going); v.pause(); played = 0; say(5); };
+          me.playVideo = go; me.pauseVideo = function () { clearTimeout(going); v.pause(); };
           me.mute = function () { v.muted = true; }; me.unMute = function () { v.muted = false; };
           v.muted = !!o.playerVars.mute;
           v.onclick = function () { if (document.fullscreenElement) document.exitFullscreen(); else v.requestFullscreen(); };
-          setTimeout(function () { o.events.onReady(); if (o.playerVars.autoplay) v.play(); }, 200);
+          take(vid);
+          setTimeout(function () { o.events.onReady(); if (o.playerVars.autoplay && state === -1) go(); }, 200);
         } };
         onYouTubeIframeAPIReady();
         </script>"""
-    VideoStage.page = { id, quiet, again -> playerPage(id, quiet, again).replace(Regex("""<script src="https://www.youtube.com/iframe_api".*?</script>"""), Regex.escapeReplacement(script)) }
+    VideoStage.page = { id, quiet, again, wait -> playerPage(id, quiet, again, wait).replace(Regex("""<script src="https://www.youtube.com/iframe_api".*?</script>"""), Regex.escapeReplacement(script)) }
 }
 
-private const val VIDEO = """(function () { var v = document.querySelector('video'), r = v && v.getBoundingClientRect();
-    return JSON.stringify(v ? { top: r.top, width: r.width, height: r.height, seen: v.videoWidth, at: window.player && player.at ? player.at() : v.currentTime, paused: v.paused, muted: v.muted, id: window.player ? player.getVideoData().video_id : '', page: innerHeight, scroll: scrollY } : { none: true }) })()"""
+// In the app's own players, "on" is the one that has been told to play, and "ready" the video that the other one is holding.
+private const val VIDEO = """(function () { var v = document.querySelector('video'), r = v && v.getBoundingClientRect(), p = window.player && player.at ? player : null, w = window.want;
+    return JSON.stringify(v ? { top: r.top, width: r.width, height: r.height, seen: v.videoWidth, at: p ? p.at() : v.currentTime, paused: p ? p.getPlayerState() !== 1 : v.paused, muted: v.muted, id: p ? p.getVideoData().video_id : '',
+      began: p && p.began || 0, on: !!(p && w && !w.wait && !w.rest), ready: p && w && w.wait ? w.id : '', page: innerHeight, scroll: scrollY } : { none: true }) })()"""
 
 fun WebView.video() = ask(VIDEO)

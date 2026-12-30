@@ -188,6 +188,55 @@ class FeedViewModelTest {
         await("space to come back") { left() == space.size * 2 }
     }
 
+    @Test fun `one subject at a time, from the first Short not seen yet`() {
+        val vm = open()
+        fun about() = vm.feed(Topic.SHORTS).map { Shorts.subjectOf((it as FeedItem.Entry).story.lead.sourceId) }.toSet()
+        val everything = Shorts.sources.map { Shorts.subjectOf(it.id) }.toSet()
+        val comedians = Shorts.sources.count { Shorts.subjectOf(it.id) == Subject.COMEDY }
+        assertTrue("$comedians", comedians > 25)
+        fun choose(subject: Subject?) { vm.chooseShorts(subject); await("$subject") { vm.state.value.subject == subject } }
+        assertEquals(everything, about())
+        val home = vm.feed(null).keys()
+        choose(Subject.COMEDY)
+        assertEquals(setOf(Subject.COMEDY), about())
+        assertEquals(comedians * 2, vm.feed(Topic.SHORTS).size)
+        assertEquals("For you still has something of everything", home, vm.feed(null).keys())
+
+        val watched = vm.feed(Topic.SHORTS).take(2)
+        watched.forEach { vm.seen(Topic.SHORTS, listOf(it)) }
+        choose(Subject.GAMES)
+        assertEquals(setOf(Subject.GAMES), about())
+        choose(Subject.COMEDY)
+        assertEquals("what was watched is at the end by now", watched.keys().toSet(), vm.feed(Topic.SHORTS).takeLast(2).keys().toSet())
+
+        // New ones arrive, and the choice stands.
+        app.shorts = 3
+        app.time += 31 * 60_000L
+        val edition = vm.state.value.edition
+        vm.pullToRefresh()
+        await("the new edition") { vm.state.value.run { !pulled && this.edition > edition } }
+        assertEquals(setOf(Subject.COMEDY), about())
+        assertEquals(comedians * 3, vm.feed(Topic.SHORTS).size)
+
+        // Two taps in quick succession: the last one counts, even when it asks for what is there already.
+        vm.chooseShorts(Subject.ART); vm.chooseShorts(Subject.SPACE)
+        settle()
+        assertEquals(Subject.SPACE, vm.state.value.subject)
+        assertEquals(setOf(Subject.SPACE), about())
+        vm.chooseShorts(Subject.ART); vm.chooseShorts(Subject.SPACE)
+        settle()
+        assertEquals(setOf(Subject.SPACE), about())
+
+        // Hiding a channel and changing one's mind leaves the choice alone too.
+        val channel = (vm.feed(Topic.SHORTS)[0] as FeedItem.Entry).story.lead.sourceId
+        val before = vm.feed(Topic.SHORTS).keys()
+        vm.hideSource(channel)
+        vm.unhide(channel)
+        await("undo") { vm.feed(Topic.SHORTS).keys() == before }
+        choose(null)
+        assertEquals(everything, about())
+    }
+
     @Test fun `Shorts are checked less often than news`() = runBlocking {
         val repo = app.repository
         repo.seed()

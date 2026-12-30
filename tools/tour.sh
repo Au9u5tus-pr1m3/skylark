@@ -40,10 +40,11 @@ tap 'Topics. Showing'; sleep 2; picture 32-release-topics
 tap 'text="Learn"'; sleep 14; picture 33-release-youtube
 tap 'Topics. Showing'; sleep 2; tap 'text="Shorts"'; sleep 14; picture 34-release-short
 adb shell input swipe 300 900 320 260 250; sleep 7; picture 35-release-short-next
+tap 'text="Games"'; sleep 12; picture 36-release-games
 # Close and reopen: the posts just looked at should be gone from the top.
 adb shell am force-stop com.prajwal.skylark
 adb shell am start -W -n com.prajwal.skylark/.MainActivity
-sleep 30; picture 36-reopened
+sleep 30; picture 37-reopened
 adb shell pidof com.prajwal.skylark || exit 1
 ! grep "ANR in com.prajwal" shots/log.txt shots/release-log.txt || exit 1
 ! grep -q "FATAL EXCEPTION" shots/release-log.txt || exit 1

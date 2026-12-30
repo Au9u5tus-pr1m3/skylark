@@ -45,10 +45,136 @@ class MediaTest {
     @Test fun `a bad video id never reaches the page`() {
         assertFalse(isVideoId("abc');alert("))
         assertFalse(isVideoId("dQw4w9WgXcQ\n"))
-        assertTrue(playerPage("dQw4w9WgXcQ", false, true).contains("{ id: 'dQw4w9WgXcQ', quiet: false, again: true }"))
+        assertTrue(playerPage("dQw4w9WgXcQ", false, true, false).contains("{ id: 'dQw4w9WgXcQ', quiet: false, again: true, wait: false }"))
         val stage = VideoStage(compose.activity, compose.activity)
         compose.runOnUiThread { stage.play("post", "nope") }
         assertNull(stage.postId)
+    }
+
+    private val one = "aaaaaaaaaa1"
+    private val two = "aaaaaaaaaa2"
+    private val three = "aaaaaaaaaa3"
+    private fun stage(block: VideoStage.() -> Unit) = VideoStage(compose.activity, compose.activity).also { s -> compose.runOnUiThread { s.block() } }
+
+    /** What a player's page was last told. */
+    private val VideoStage.Deck.told get() = shadowOf(web).lastEvaluatedJavascript
+    private fun VideoStage.hears(deck: VideoStage.Deck, vararg messages: String) = messages.forEach { heard(deck, it) }
+
+    @Test fun `the next video waits in the other player, and then only has to start`() {
+        stage {
+            val (first, second) = decks
+            play("one", one, again = true)
+            hears(first, "hello", "ready", "state 3 $one")
+            assertFalse("the still picture stays until something moves", showing)
+            hears(first, "state 1 $one")
+            assertTrue(showing)
+            prepare("two", two, again = true)
+            assertTrue("made to wait, not to play", shadowOf(second.web).lastLoadDataWithBaseURL.data.contains("{ id: '$two', quiet: false, again: true, wait: true }"))
+            hears(second, "hello", "ready", "state 5 $two")
+            assertEquals("the first one plays on", "one", postId)
+            assertTrue(showing && has("one") && has("two"))
+
+            play("two", two, again = true)
+            assertEquals("two", postId)
+            assertEquals("rest()", first.told)
+            assertEquals("go(false)", second.told)
+            assertFalse(showing || has("one"))
+            hears(first, "state 5 $one", "state 1 $one")
+            assertFalse("the last one's farewell means nothing", showing)
+            hears(second, "state 1 $two")
+            assertTrue(showing)
+
+            // And the first player is free for the one after.
+            val web = first.web
+            prepare("three", three)
+            assertEquals("cue('$three', false)", first.told)
+            assertTrue(web === first.web)
+            // Skipping it leaves it where it is, and any other video goes to the player that is on.
+            play("other", "bbbbbbbbbbb")
+            assertEquals("show('bbbbbbbbbbb', false, false)", second.told)
+            assertTrue(has("three"))
+            stop()
+            assertEquals("rest()", second.told)
+            assertTrue("still ready", has("three") && postId == null)
+            play("three", three)
+            assertEquals("go(false)", first.told)
+        }
+    }
+
+    @Test fun `with nothing playing, the first video gets ready all the same`() {
+        stage {
+            prepare("one", one)
+            assertNull(postId)
+            assertEquals("one player is enough", 1, decks.count { it.web != null })
+            // Reached before its page has woken up: it is told as soon as it can hear.
+            play("one", one)
+            assertNull(decks[0].told)
+            hears(decks[0], "hello")
+            assertEquals("go(false)", decks[0].told)
+            assertEquals(1, decks.count { it.web != null })
+        }
+    }
+
+    @Test fun `what goes wrong while a video waits is said when it is reached, and not of the next one`() {
+        stage {
+            val (first, second) = decks
+            play("one", one)
+            hears(first, "hello", "ready", "state 1 $one")
+            prepare("two", two)
+            hears(second, "hello", "error 150")
+            assertNull("nothing is wrong with the one that plays", problem)
+            assertTrue(showing)
+            play("two", two)
+            assertEquals(Problem.NOT_HERE, problem)
+            stop()
+            // The same player, another video.
+            prepare("three", three)
+            assertNull(problem)
+            play("three", three)
+            assertNull(problem)
+            assertEquals("three", postId)
+        }
+        stage {
+            play("one", one)
+            hears(decks[0], "hello", "ready", "state 1 $one")
+            prepare("two", two)
+            val web = decks[1].web
+            hears(decks[1], "hello", "error offline")
+            play("two", two)
+            assertNull("no connection a moment ago is no reason not to try", problem)
+            assertTrue("with a new page, as that one never got going", decks[1].web != null && decks[1].web !== web)
+            hears(decks[1], "hello", "error offline")
+            assertEquals(Problem.FAILED, problem)
+            retry()
+            assertNull(problem)
+            assertEquals("two", postId)
+        }
+    }
+
+    @Test fun `nothing plays while the app is out of sight`() {
+        stage {
+            play("one", one)
+            hears(decks[0], "hello", "ready", "state 1 $one")
+            prepare("two", two)
+            hears(decks[1], "hello", "ready")
+            onStop()
+            assertEquals(listOf("leave()", "leave()"), decks.map { it.told })
+            onStart()
+            assertEquals(listOf("back()", "back()"), decks.map { it.told })
+        }
+        stage {
+            // Left while the page of the very first video was still loading.
+            play("one", one)
+            onStop()
+            hears(decks[0], "hello")
+            assertEquals("leave()", decks[0].told)
+        }
+        stage {
+            onStop()
+            play("one", one)
+            hears(decks[0], "hello")
+            assertEquals("a page made meanwhile knows it too", "leave()", decks[0].told)
+        }
     }
 
     @Test fun `explains why a video can't play`() {
