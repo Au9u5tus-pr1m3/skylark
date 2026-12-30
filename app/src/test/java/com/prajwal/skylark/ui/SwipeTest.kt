@@ -212,8 +212,15 @@ class SwipeTest {
         start()
         repeat(3) { feed.performTouchInput { swipeUp(durationMillis = 100) }; rest() }
         assertEquals(3, at)
+        val toTech: () -> Unit = { feed.performTouchInput { swipe(Offset(width * .9f, height * .5f), Offset(width * .1f, height * .5f), durationMillis = 160) }; rest() }
+        val toHome: () -> Unit = { feed.performTouchInput { swipe(Offset(width * .1f, height * .5f), Offset(width * .9f, height * .5f), durationMillis = 160) }; rest() }
+        toTech()
+        toHome()
+        assertEquals("a topic keeps its place while the edition lasts", 3, at)
+        toTech()
         state = state.copy(edition = state.edition + 1)
         rest()
+        toHome()
         assertEquals(0, at)
     }
 

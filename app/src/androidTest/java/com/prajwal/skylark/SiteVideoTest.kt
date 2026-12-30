@@ -32,8 +32,10 @@ class SiteVideoTest {
         val web = page.web!!
         web.ask("""(function () {
           document.body.style.cssText = 'margin:0;font:18px/1.6 sans-serif;max-width:none;width:auto';
-          document.body.innerHTML = '<article><h1 style="padding:16px">A story with a video in it</h1><p style="padding:0 16px">The first lines come before it.</p><div style="position:relative;overflow:hidden;transform:translateZ(0)"><video controls playsinline style="width:100%;display:block" src="$clip"></video></div>'
+          document.body.innerHTML = '<article><h1 style="padding:16px">A story with a video in it</h1><p style="padding:0 16px">The first lines come before it.</p><div style="position:relative;overflow:hidden;transform:translateZ(0)"><video controls playsinline style="width:100%;display:block"></video></div>'
             + Array(40).fill('<p style="padding:0 16px">More of the story, so that there is something to read while the video plays on above.</p>').join('') + '</article>';
+          $MOVING_PICTURE
+          document.querySelector('video').srcObject = movingPicture(function () { return performance.now() / 1000; });
           return '{}'; })()""")
         Thread.sleep(1200)
         web.ask("(function () { ($KEEP_VIDEO)(true); return '{}'; })()")

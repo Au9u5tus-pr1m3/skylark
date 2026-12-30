@@ -84,23 +84,37 @@ fun WebView.ask(script: String): JSONObject {
     return runCatching { JSONObject(JSONTokener(answer).nextValue() as String) }.getOrElse { JSONObject().put("answer", answer) }
 }
 
-val clip by lazy { "data:video/webm;base64," + android.util.Base64.encodeToString(ui.context.assets.open("clip.webm").readBytes(), android.util.Base64.NO_WRAP) }
+/** A moving picture drawn as it plays. The emulator crashes when asked to decode a video file, and this needs no decoding. */
+const val MOVING_PICTURE = """function movingPicture(clock) {
+  var c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 640; c.height = 360;
+  function draw() {
+    var t = clock(), x = 320 + 300 * Math.cos(t / 3), f = g.createLinearGradient(x, 0, 640 - x, 360);
+    [['0', '#1c3a5e'], ['.45', '#f2a65a'], ['.6', '#4a2c6e'], ['1', '#2f8f83']].forEach(function (s) { f.addColorStop(s[0], s[1]); });
+    g.fillStyle = f; g.fillRect(0, 0, 640, 360); g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 3; g.strokeRect(14, 14, 612, 332);
+    g.fillStyle = '#fff'; g.font = '32px sans-serif'; g.textAlign = 'center'; g.fillText('STAND-IN VIDEO  ' + t.toFixed(1) + ' s', 320, 190);
+  }
+  draw(); setInterval(draw, 120);
+  return c.captureStream(8);
+}"""
 
 /**
- * YouTube turns test machines away, so this plays a local clip through the app's own player page: everything except
+ * YouTube turns test machines away, so this plays a stand-in through the app's own player page: everything except
  * YouTube's script is the real thing.
  */
 fun useStandInVideo() {
     val script = """<script>
+        $MOVING_PICTURE
         window.YT = { Player: function (id, o) {
-          var me = this, v = document.createElement('video'), vid = o.videoId;
-          v.src = '$clip'; v.playsInline = true; v.id = 'player'; v.style.cssText = 'display:block;width:' + o.width + ';height:' + o.height + ';object-fit:contain;background:#000';
+          var me = this, v = document.createElement('video'), vid = o.videoId, played = 0, since = 0;
+          me.at = function () { return played + (since ? (performance.now() - since) / 1000 : 0); };
+          v.srcObject = movingPicture(me.at); v.playsInline = true; v.id = 'player'; v.style.cssText = 'display:block;width:' + o.width + ';height:' + o.height + ';object-fit:contain;background:#000';
           document.getElementById(id).replaceWith(v);
           function say(n) { o.events.onStateChange({ data: n }); }
-          v.onplaying = function () { say(1); }; v.onpause = function () { say(2); };
+          function hold() { if (since) played = me.at(); since = 0; }
+          v.onplaying = function () { if (!since) since = performance.now(); say(1); }; v.onpause = function () { hold(); say(2); };
           me.getVideoData = function () { return { video_id: vid }; };
-          me.loadVideoById = function (n) { vid = n; v.currentTime = 0; say(-1); v.play(); };
-          me.stopVideo = function () { v.pause(); v.currentTime = 0; say(5); };
+          me.loadVideoById = function (n) { vid = n; played = 0; since = since ? performance.now() : 0; say(-1); if (v.paused) v.play(); else say(1); };
+          me.stopVideo = function () { v.pause(); played = 0; say(5); };
           me.playVideo = function () { v.play(); }; me.pauseVideo = function () { v.pause(); };
           me.mute = function () { v.muted = true; }; me.unMute = function () { v.muted = false; };
           v.muted = !!o.playerVars.mute;
@@ -112,6 +126,6 @@ fun useStandInVideo() {
 }
 
 private const val VIDEO = """(function () { var v = document.querySelector('video'), r = v && v.getBoundingClientRect();
-    return JSON.stringify(v ? { top: r.top, width: r.width, height: r.height, seen: v.videoWidth, at: v.currentTime, paused: v.paused, muted: v.muted, id: window.player ? player.getVideoData().video_id : '', page: innerHeight, scroll: scrollY } : { none: true }) })()"""
+    return JSON.stringify(v ? { top: r.top, width: r.width, height: r.height, seen: v.videoWidth, at: window.player && player.at ? player.at() : v.currentTime, paused: v.paused, muted: v.muted, id: window.player ? player.getVideoData().video_id : '', page: innerHeight, scroll: scrollY } : { none: true }) })()"""
 
 fun WebView.video() = ask(VIDEO)

@@ -24,9 +24,9 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -82,7 +82,6 @@ fun FeedScreen(
     val normal = LocalViewConfiguration.current
     // Thumbs travel in arcs. Changing topic takes a clearly sideways swipe, so a flick up never does it by accident.
     val firm = remember(normal) { object : ViewConfiguration by normal { override val touchSlop get() = normal.touchSlop * 2.6f } }
-    LaunchedEffect(state.edition) { places.posts.values.forEach { it.scrollToPage(0) } }
 
     CompositionLocalProvider(LocalViewConfiguration provides firm) {
         HorizontalPager(topics, Modifier.fillMaxSize(), key = { it }) { page ->
@@ -91,7 +90,8 @@ fun FeedScreen(
                 val items = state.feeds?.get(topic)
                 val empty = items.orEmpty().none { it is FeedItem.Entry }
                 val shown by rememberUpdatedState(if (empty) emptyList() else items.orEmpty())
-                val posts = rememberPagerState { shown.size.coerceAtLeast(1) }
+                // A new edition starts every topic from the top, including ones not on screen just now.
+                val posts = key(state.edition) { rememberPagerState { shown.size.coerceAtLeast(1) } }
                 SideEffect { places.posts[page] = posts }
                 val pull = rememberPullToRefreshState()
                 PullToRefreshBox(
