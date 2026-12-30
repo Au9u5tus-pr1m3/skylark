@@ -36,7 +36,7 @@ class SiteVideoTest {
             + Array(40).fill('<p style="padding:0 16px">More of the story, so that there is something to read while the video plays on above.</p>').join('') + '</article>';
           return '{}'; })()""")
         Thread.sleep(1200)
-        web.ask("(function () { delete window.__keepVideo; ($KEEP_VIDEO)(true); return '{}'; })()")
+        web.ask("(function () { ($KEEP_VIDEO)(true); return '{}'; })()")
         Thread.sleep(2500)
         val start = web.video(); note("site video: $start"); picture("20-site-video")
         web.ask("(function () { scrollTo(0, 1600); return '{}'; })()")
