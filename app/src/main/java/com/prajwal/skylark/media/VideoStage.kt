@@ -270,6 +270,8 @@ class VideoStage(private val context: Context, activity: Activity?) {
         if (uri.scheme == "https" || uri.scheme == "http") context.openOutside(uri)
     }
 
+    @androidx.annotation.VisibleForTesting internal fun pretendShowing() { showing = true }
+
     internal companion object {
         /** Swapped in tests, as YouTube won't play on test machines. */
         var page: (String, Boolean) -> String = ::playerPage

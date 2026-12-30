@@ -51,13 +51,14 @@ class TourTest {
         check("and can be seen: ${v.opt("width")} by ${v.opt("height")}", v.optDouble("height") > 200 && v.optInt("seen") == 640)
         check("with sound, as the phone isn't on silent", !v.optBoolean("muted", true))
         val before = v.optString("id")
+        val watched = screen().map { it.words }
 
         // A swipe that starts on the video itself.
         val p = IntArray(2); player()?.let { w -> onMain { w.getLocationOnScreen(p) } }
         val middle = (p[1] + v.optDouble("height", 0.0) * 1.3) / size.y
         note("player at ${p.toList()}, swiping from $middle")
         swipe(.5, middle, .5, middle - .3, wait = 3500); picture("06-swiped-from-video")
-        v = video(); note("next: $v")
+        v = video(); note("next: $v, showing ${screen().map { it.words }.filter { it !in watched }.take(4)}")
         check("swiping from the video moves on to the next one", v.optString("id").let { it != before && it != "" } && v.plays())
         check("sound turns off", tap("Turn sound off") && video().optBoolean("muted"))
         check("and on again", tap("Turn sound on") && !video().optBoolean("muted", true))
@@ -65,7 +66,7 @@ class TourTest {
         // Back home, to a news post with a video in it.
         back(); Thread.sleep(1200)
         check("back returns to For you", find("Topics. Showing For you") != null)
-        check("the video stopped", !video().plays())
+        check("only this post's video plays, if it has one", video().let { !it.plays() || it.optString("id") == postInView()?.videoId })
         var post: Post? = null
         for (i in 0..14) {
             post = postInView()?.takeIf { it.hasArticle && it.videoId == null && it.topic.isNews && find("Read article") != null }

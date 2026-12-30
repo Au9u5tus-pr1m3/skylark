@@ -60,8 +60,8 @@ fun await(words: String, seconds: Int = 15): Item? {
 fun tap(x: Int, y: Int, wait: Long = 1000) { shell("input tap $x $y"); Thread.sleep(wait) }
 fun tap(words: String, wait: Long = 1000): Boolean = await(words)?.let { tap(it.box.centerX(), it.box.centerY(), wait); true } ?: false
 
-/** Positions are parts of the screen, from 0 to 1. */
-fun swipe(x1: Double, y1: Double, x2: Double, y2: Double, ms: Int = 140, wait: Long = 1300) {
+/** Positions are parts of the screen, from 0 to 1. Not too fast: on a busy emulator a quick one arrives as a touch and a release with nothing in between. */
+fun swipe(x1: Double, y1: Double, x2: Double, y2: Double, ms: Int = 420, wait: Long = 1500) {
     shell("input swipe ${(size.x * x1).toInt()} ${(size.y * y1).toInt()} ${(size.x * x2).toInt()} ${(size.y * y2).toInt()} $ms")
     Thread.sleep(wait)
 }

@@ -265,7 +265,7 @@ fun App(vm: FeedViewModel) {
 
 /** The one player, lined up with the post it belongs to, or parked at the top while that post's article is open. */
 @Composable
-private fun Player(stage: VideoStage, sheet: SheetState, dock: Float, pager: PagerState?) {
+internal fun Player(stage: VideoStage, sheet: SheetState, dock: Float, pager: PagerState?) {
     if (stage.fullScreen.active) BackHandler { stage.fullScreen.exit() }
     val frame = stage.frame ?: return
     val docked by remember(sheet) { derivedStateOf { sheet.up } }

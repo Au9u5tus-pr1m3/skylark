@@ -1,6 +1,6 @@
 # Skylark
 
-A personal Android app that replaces Instagram for news, knowledge and inspiration. One feed of tech, AI and markets news with art, live music, adventure and photography woven in. News runs out; inspiration carries on.
+A personal Android app that replaces Instagram and YouTube for news, knowledge and inspiration. One post to a screen: tech, AI and markets news, with things to learn, art, live music, adventure and film woven in. News runs out; inspiration carries on.
 
 No accounts, no server, no notifications, no running cost. The phone collects everything itself from free, open feeds.
 
@@ -12,11 +12,20 @@ No accounts, no server, no notifications, no running cost. The phone collects ev
 
 Only install Skylark from this repository's Releases page. The signing key (`app/sideload.jks`) is public because the repository is, so a file from anywhere else could carry the same signature.
 
+## Using it
+
+- Swipe up for the next post. However hard the flick, it moves one post.
+- Videos start by themselves and stop when you move on. They start silently if the phone is on silent or something else is playing.
+- Tap **Read article**, or slide it up, to read on the site itself with ads and trackers blocked. A post's video moves to the top and keeps playing. So does a video in the page itself.
+- The round button beside the bar switches topic, and so does a sideways swipe.
+- To add a source, open Sources and tap **+**. A YouTube channel's name is usually enough; a link to a channel, website or feed always works.
+
 ## How the feed works
 
 - News covers the last 48 hours, newest first. Each extra outlet covering a story counts as three hours of freshness, up to twelve.
 - Posts about the same story are grouped, led by the organisation that made the news where there is one.
-- After every three news posts comes one piece of inspiration, taking turns between topics and sources.
+- After every two news posts comes something to learn or be inspired by, taking turns between topics and sources.
+- Articles about to come up are checked for a YouTube video, so that it can play on the post.
 - A post counts as seen once it has been on screen for most of a second. Seen posts leave the main feed but stay in their topic tab.
 
 ## Code
@@ -26,8 +35,8 @@ Only install Skylark from this repository's Releases page. The signing key (`app
 | `data` | Database, starting sources (`Catalog.kt`), refresh |
 | `feed` | Reading feeds, grouping stories, ordering the feed |
 | `net` | Downloads, museum and concert collections, adding sources |
-| `reader` | Article reader with ad and tracker blocking |
-| `media` | YouTube player and concert player |
+| `reader` | Article reader with ad and tracker blocking, and keeping a site's own video in view (`KeepVideo.kt`) |
+| `media` | YouTube player (`VideoStage.kt`) and concert player |
 | `ui` | Screens |
 
 ```
@@ -36,8 +45,8 @@ Only install Skylark from this repository's Releases page. The signing key (`app
 ./gradlew assembleRelease
 ```
 
-Every push to `main` runs the tests, builds the app, and walks through it on an emulator (pictures on the `ci-shots` branch). To publish a release, open Actions, choose Build, press Run workflow and type a version such as `0.2`.
+Every push to `main` runs the tests, builds the app, and walks through it on an emulator (pictures on the `ci-shots` branch). YouTube turns those machines away, so the walk-through plays a stand-in clip through the app's own player page. To publish a release, open Actions, choose Build, press Run workflow and type a version such as `0.3`.
 
 ## Credits
 
-Fonts: Newsreader and Schibsted Grotesk (SIL Open Font Licence). Blocklist: [StevenBlack/hosts](https://github.com/StevenBlack/hosts) (MIT). Art: Art Institute of Chicago, Cleveland Museum of Art and The Met open access collections. Concerts: Internet Archive Live Music Archive.
+Fonts: Newsreader and Schibsted Grotesk (SIL Open Font Licence). Glass: [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) by Kyant (Apache 2.0). Blocklist: [StevenBlack/hosts](https://github.com/StevenBlack/hosts) (MIT). GitHub Trending feed: [GitHubTrendingRSS](https://github.com/mshibanami/GitHubTrendingRSS). Feeds for sites that have none: [rss-feeds](https://github.com/Olshansk/rss-feeds). Art: Art Institute of Chicago, Cleveland Museum of Art and The Met open access collections. Concerts: Internet Archive Live Music Archive. Each source's icon belongs to its owner and is loaded from the source itself or a favicon service.

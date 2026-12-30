@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -130,6 +131,38 @@ class SwipeTest {
         feed.performTouchInput { swipe(Offset(width * .1f, height * .5f), Offset(width * .9f, height * .5f), durationMillis = 160) }
         rest()
         assertNull(stage.postId)
+    }
+
+    @Test fun `a swipe that starts on the video moves the feed, a sideways one is the video's`() {
+        val actions = PostActions({}, {}, {}, {}, {}, {}, {}, {}, {})
+        compose.setContent {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            sheet = androidx.compose.runtime.remember { SheetState(scope, false) {} }
+            places = rememberFeedPlaces()
+            SkylarkTheme { androidx.compose.foundation.layout.Box { Screen(actions); Player(stage, sheet, 60f, places.here) } }
+        }
+        rest()
+        repeat(2) { feed.performTouchInput { swipeUp(durationMillis = 100) }; rest() }
+        assertEquals("h2", stage.postId)
+        // A web page claims every touch and asks for no interruptions.
+        val touches = mutableListOf<Int>()
+        compose.runOnUiThread {
+            stage.pretendShowing()
+            (stage.frame as android.view.ViewGroup).addView(object : android.view.View(compose.activity) {
+                override fun onTouchEvent(e: android.view.MotionEvent): Boolean { touches += e.actionMasked; if (e.actionMasked == 0) parent.requestDisallowInterceptTouchEvent(true); return true }
+            }, android.view.ViewGroup.LayoutParams(-1, -1))
+        }
+        rest()
+        val y = stage.slot.center.y
+        val root = compose.onRoot()
+        root.performTouchInput { swipe(Offset(centerX, y), Offset(centerX + 200f, y + 12f), durationMillis = 200) }
+        rest()
+        assertEquals("sideways, as when seeking, stays with the player", listOf(0, 2, 1), touches.distinct())
+        assertEquals("h2", stage.postId)
+        touches.clear()
+        root.performTouchInput { swipe(Offset(centerX, y), Offset(centerX, y - 700f), durationMillis = 140) }
+        rest()
+        assertEquals("after $touches", "h3", stage.postId)
     }
 
     @Test fun `flicking past does not count as seen`() {
