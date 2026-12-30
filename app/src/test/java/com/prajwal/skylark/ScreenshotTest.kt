@@ -90,6 +90,9 @@ class ScreenshotTest {
             Scene("sources") { room -> SourcesScreen(snap.sources.sortedWith(compareBy({ it.topic }, { it.name.lowercase() })), room, false, {}, { _, _ -> }, {}, { error("") }, {}) },
             Scene("sources-light", dark = false) { room -> SourcesScreen(snap.sources.filter { it.topic == Topic.LEARN }.sortedBy { it.name.lowercase() }, room, false, {}, { _, _ -> }, {}, { error("") }, {}) },
             Scene("menu") { room -> PostPage(home[2], reel(room)) },
+            Scene("caught-up") { room -> FeedScreen(FeedState(feeds = mapOf(null to listOf(FeedItem.CaughtUp, FeedItem.Entry(home[0])))), rememberFeedPlaces(), true, reel(room), {}, {}, {}, {}, {}) },
+            Scene("first-launch") { room -> FeedScreen(FeedState(refreshing = true), rememberFeedPlaces(), true, reel(room), {}, {}, {}, {}, {}) },
+            Scene("offline") { room -> FeedScreen(FeedState(feeds = emptyMap(), offline = true), rememberFeedPlaces(), true, reel(room), {}, {}, {}, {}, {}) },
             post("big-text", home.first { it.lead.image != null && it.lead.excerpt.length > 200 }, fonts = 1.5f),
         ).let { all -> System.getProperty("shots")?.takeIf { it.isNotEmpty() }?.split(',')?.let { want -> all.filter { it.name in want } } ?: all }
 
