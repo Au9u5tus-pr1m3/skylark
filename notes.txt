@@ -1,0 +1,38 @@
+ok    one swipe moves one post: from 0 to 1
+ok    topics button
+learn: {"top":0,"width":412.0000305175781,"height":232.00001525878906,"seen":640,"at":2.680599999999991,"paused":false,"muted":false,"id":"CuWzr9_h_6E","began":1798655390579,"on":true,"ready":"","page":232,"scroll":0}
+ok    a video plays by itself
+ok    and can be seen: 412.0000305175781 by 232.00001525878906
+ok    with sound, as the phone isn't on silent
+ok    sound turns off
+ok    and on again
+ok    a touch reaches the video, and it fills the screen
+ok    back leaves full screen, not the topic
+ok    still playing
+ok    a slow swipe from the video moves on
+ok    and that video stops
+ok    a quick swipe from the video moves on
+ok    and that video stops
+ok    back returns to For you
+ok    only this post's video plays, if it has one
+news: {"top":0,"width":412.0000305175781,"height":232.00001525878906,"seen":640,"at":2.6071999999999824,"paused":false,"muted":false,"id":"aaaaaaaaaa1","began":1798655409594,"on":true,"ready":"","page":232,"scroll":0}
+ok    a video found in an article plays on its post
+reading: {"top":0,"width":412.0000305175781,"height":232.00001525878906,"seen":640,"at":11.129199999999983,"paused":false,"muted":false,"id":"aaaaaaaaaa1","began":1798655409594,"on":true,"ready":"","page":232,"scroll":0} at [0, 91]
+ok    the article is open
+ok    its video sits at the top: 91
+ok    and played on without a break
+site: {"at":"https:\/\/www.theverge.com\/news\/1063637\/death-bets-prediction-market-law","h":531,"scroll":0}
+site: {"h":531,"scroll":0}
+ok    still playing while reading on
+ok    closing it brings the post back, still playing
+ok    and the video stops on the next post
+ok    saves
+ok    a saved post opens in full
+ok    and goes back to the list
+ok    adding is explained
+ok    a channel's Shorts can go in a category
+ok    the small player appears
+ok    music goes on over the next post
+site video: {"top":378.3660888671875,"width":340,"height":191.25001525878906,"seen":640,"at":3.840283,"paused":false,"muted":true,"id":"","began":0,"on":false,"ready":"","page":846,"scroll":0}
+site video, reading on: {"top":0,"width":412.0000305175781,"height":231.75001525878906,"seen":640,"at":6.479839,"paused":false,"muted":true,"id":"","began":0,"on":false,"ready":"","page":846,"scroll":1600}
+site video, back at the top: {"top":378.3660888671875,"width":340,"height":191.25001525878906,"seen":640,"at":8.159746,"paused":false,"muted":true,"id":"","began":0,"on":false,"ready":"","page":846,"scroll":0}
