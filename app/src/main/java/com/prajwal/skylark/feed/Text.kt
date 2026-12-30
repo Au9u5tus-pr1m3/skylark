@@ -23,12 +23,20 @@ fun excerptOf(html: String, max: Int = 420): String {
     body.select("p").filter { it.nextElementSibling() != null && it.text().lastOrNull()?.isLetterOrDigit() == true }.forEach { it.appendText(".") }
     val text = body.text()
         .replace(Regex("""\s*(The post .{0,300} appeared first on .{0,80}|Continue reading\.*|Read more\.*|Read the full (story|article).{0,60})\s*$""", RegexOption.IGNORE_CASE), "")
-        .trim()
+        .replace(Regex("""\s*\[\s*(…|\.\.\.)\s*]\s*$"""), "…").trim()
     if (text.length <= max) return text
     val cut = text.substring(0, max)
     val sentence = cut.lastIndexOfAny(charArrayOf('.', '!', '?')).takeIf { it > max / 2 && (it + 1 == cut.length || cut[it + 1] == ' ') }
     if (sentence != null) return cut.substring(0, sentence + 1)
     return cut.substringBeforeLast(' ').trimEnd(',', ';', ':', '-', '–', '—') + "…"
+}
+
+/** Some museums give a text in several languages, a paragraph each. Keeps the ones in our own alphabet. */
+fun inOurAlphabet(html: String): String {
+    val body = Jsoup.parse(html).body()
+    return body.select("p").map { it.text() }.ifEmpty { listOf(body.text()) }
+        .map { it.replace(Regex("</?[A-Za-z][^<>]{0,40}>"), "") }
+        .filter { p -> p.count { it.code in 0x0370..0x1DFF || it.code in 0x2E80..0xFFEF } <= p.length / 6 }.joinToString(" ")
 }
 
 fun plain(html: String): String = Jsoup.parse(html).text().trim()

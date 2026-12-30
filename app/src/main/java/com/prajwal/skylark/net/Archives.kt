@@ -4,6 +4,7 @@ import com.prajwal.skylark.data.Kind
 import com.prajwal.skylark.data.Post
 import com.prajwal.skylark.data.Source
 import com.prajwal.skylark.feed.excerptOf
+import com.prajwal.skylark.feed.inOurAlphabet
 import com.prajwal.skylark.feed.postId
 import com.prajwal.skylark.feed.str
 import kotlinx.serialization.json.Json
@@ -35,7 +36,7 @@ class Archives(private val net: Net, private val random: Random = Random.Default
         Post(
             id = postId(source.id, key), sourceId = source.id, sourceName = source.name, topic = source.topic,
             title = title,
-            excerpt = listOfNotNull(listOfNotNull(artist, date).joinToString(", ").ifEmpty { null }, about?.let { excerptOf(it) }?.ifEmpty { null }).joinToString("\n"),
+            excerpt = listOfNotNull(listOfNotNull(artist, date).joinToString(", ").ifEmpty { null }, about?.let { excerptOf(inOurAlphabet(it)) }?.ifEmpty { null }).joinToString("\n"),
             url = url, image = image, publishedAt = now, fetchedAt = now,
         )
 

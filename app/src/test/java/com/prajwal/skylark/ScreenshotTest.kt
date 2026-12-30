@@ -56,8 +56,12 @@ class ScreenshotTest {
 
     private class Scene(val name: String, val dark: Boolean = true, val fonts: Float = .86f, val content: @Composable (PaddingValues) -> Unit)
 
+    @Test fun screens() = draw("", null)
+    @Test @Config(qualifiers = "w411dp-h914dp-xhdpi") fun standardLight() = draw("std-", 1f, dark = false)
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi") fun smallWithLargeText() = draw("small-", 1.35f)
+
     @OptIn(coil3.annotation.ExperimentalCoilApi::class)
-    @Test fun screens() {
+    private fun draw(prefix: String, allFonts: Float?, dark: Boolean? = null) {
         assumeTrue(System.getProperty("live") == "true")
         coil3.SingletonImageLoader.setSafe { c -> coil3.ImageLoader.Builder(c).components { add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { Net().client }, connectivityChecker = { coil3.network.ConnectivityChecker.ONLINE })) }.bitmapConfig(Bitmap.Config.ARGB_8888).imageDecoderEnabled(false).build() }
         val db = Room.inMemoryDatabaseBuilder(rule.activity, Db::class.java).build()
@@ -93,8 +97,8 @@ class ScreenshotTest {
         rule.setContent {
             val scene = now
             val room = PaddingValues(top = 46.dp, bottom = 24.dp + BarHeight + 16.dp)
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scene.fonts), LocalIcons provides snap.sources.mapNotNull { s -> s.icon?.let { s.id to it } }.toMap()) {
-                SkylarkTheme(scene.dark) {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, allFonts ?: scene.fonts), LocalIcons provides snap.sources.mapNotNull { s -> s.icon?.let { s.id to it } }.toMap()) {
+                SkylarkTheme(dark ?: scene.dark) {
                     val pane = rememberLayerBackdrop()
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                         Box(Modifier.fillMaxSize().layerBackdrop(pane)) { key(scene) { scene.content(room) } }
@@ -110,6 +114,6 @@ class ScreenshotTest {
                 }
             }
         }
-        for (s in scenes) { now = s; shot(s.name) }
+        for (s in scenes) { now = s; shot(prefix + s.name) }
     }
 }

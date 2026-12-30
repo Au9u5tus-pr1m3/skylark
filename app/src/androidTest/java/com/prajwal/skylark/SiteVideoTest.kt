@@ -1,32 +1,33 @@
 package com.prajwal.skylark
 
 import android.content.Context
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.prajwal.skylark.reader.ArticlePage
 import com.prajwal.skylark.reader.FullScreen
 import com.prajwal.skylark.reader.KEEP_VIDEO
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /** A website's own video starts by itself in the reader and stays in view as the page is read. */
 @RunWith(AndroidJUnit4::class)
 class SiteVideoTest {
-    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private lateinit var page: ArticlePage
+    private lateinit var host: ComponentActivity
 
-    @Test fun stays() {
-        lateinit var page: ArticlePage
-        rule.runOnUiThread { page = ArticlePage(rule.activity, "https://example.com/", FullScreen(rule.activity), rule.activity.getSharedPreferences("test", Context.MODE_PRIVATE), { true }) {} }
-        rule.setContent { AndroidView({ page.web!! }, Modifier.fillMaxSize().statusBarsPadding()) }
-        rule.waitUntil(40_000) { page.shown }
+    @After fun close() { ui.runOnMainSync { page.dispose(); host.finish() }; Thread.sleep(1000) }
+
+    @Test(timeout = 180_000) fun stays() {
+        host = start()
+        ui.runOnMainSync {
+            page = ArticlePage(host, "https://example.com/", FullScreen(host), host.getSharedPreferences("test", Context.MODE_PRIVATE), { true }) {}
+            host.setContentView(FrameLayout(host).apply { setPadding(0, 120, 0, 0); addView(page.web) })
+        }
+        for (i in 0..160) { if (page.shown) break; Thread.sleep(250) }
         Thread.sleep(4500)
         val web = page.web!!
         web.ask("""(function () {

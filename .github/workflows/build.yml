@@ -33,6 +33,7 @@ jobs:
   tour:
     # The installed app on a real Android system, against live sources. Pictures land on the ci-shots branch.
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     if: github.event_name == 'push'
     steps:
       - uses: actions/checkout@v7

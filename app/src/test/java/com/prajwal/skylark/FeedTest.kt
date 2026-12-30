@@ -169,4 +169,10 @@ https://shop.example.com</media:description></media:group></entry></feed>"""
         assertEquals(setOf(about), usual)
         assertEquals("Video number 3 looks at something new about the number 3, slowly.", aboutVideo("$about\n\nVideo number 3 looks at something new about the number 3, slowly.", usual))
     }
+
+    @Test fun `tidies a cut-off excerpt and a text in two languages`() {
+        assertEquals("The capital awaits the likes of the Tour…", excerptOf("<p>The capital awaits the likes of the Tour [&#8230;]</p>"))
+        assertEquals("A Portuguese ship nears Nagasaki.", inOurAlphabet("<p>&lt;BIG&gt;一隻の巨大なポルトガルの商船が、船員を満載し、今にも長崎港に入ろうとしている。&lt;/BIG&gt;</p><p>A Portuguese ship nears Nagasaki.</p>"))
+        assertEquals("Café, Müller & naïve art", inOurAlphabet("Café, Müller &amp; naïve art"))
+    }
 }
