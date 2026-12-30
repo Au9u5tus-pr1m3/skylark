@@ -14,11 +14,11 @@ import com.prajwal.skylark.net.AddSource
 import com.prajwal.skylark.net.Archives
 import com.prajwal.skylark.net.Net
 
-class SkylarkApp : Application(), SingletonImageLoader.Factory {
-    val net by lazy { Net() }
+open class SkylarkApp : Application(), SingletonImageLoader.Factory {
+    open val net by lazy { Net() }
     val archives by lazy { Archives(net) }
     val addSource by lazy { AddSource(net) }
-    val repository by lazy { Repository(Room.databaseBuilder(this, Db::class.java, "skylark.db").addMigrations(Db.FROM_1_TO_2).build(), net, archives) }
+    open val repository by lazy { Repository(Room.databaseBuilder(this, Db::class.java, "skylark.db").addMigrations(Db.FROM_1_TO_2).build(), net, archives) }
 
     val concertPlayer by lazy { ConcertPlayer(this, archives) }
 

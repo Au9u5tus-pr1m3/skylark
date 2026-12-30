@@ -87,11 +87,95 @@ https://shop.example.com</media:description></media:group></entry></feed>"""
 
     @Test fun `home gives one idea after two stories, then caught up, then only ideas`() {
         val news = (1..7).map { post("n$it", "Entirely${it}x unique${it}y headline${it}z", it) }
-        val ideas = (1..6).map { post("i$it", "Idea $it", 500, Topic.entries[2 + it % 5]) }
+        val ideas = (1..6).map { post("i$it", "Idea $it", 500, listOf(Topic.LEARN, Topic.ART, Topic.MUSIC, Topic.ADVENTURE, Topic.FILM)[it % 5]) }
         val home = FeedBuilder.home(news + ideas, emptyList(), emptySet(), NOW, 1)
         val shape = home.joinToString("") { if (it is FeedItem.Entry) if (it.story.lead.topic.isNews) "N" else "i" else "|" }
         assertEquals("NNiNNiNNiN|iii", shape)
         assertEquals(home.size, home.map { it.key }.toSet().size)
+    }
+
+    private fun shorts(name: String, count: Int, daysAgo: Int = 9) = Shorts.sources.first { it.name == name }.let { s ->
+        (1..count).map { post(s.id, "$name $it", (daysAgo + it) * 24, Topic.SHORTS, "https://www.youtube.com/shorts/${s.id.takeLast(8)}$it") }
+    }
+
+    @Test fun `with Shorts, home gives one after every story and two at a time once the news has run out`() {
+        val news = (1..5).map { post("n$it", "Entirely${it}x unique${it}y headline${it}z", it) }
+        val ideas = (1..6).map { post("i$it", "Idea $it", 500, listOf(Topic.LEARN, Topic.ART, Topic.MUSIC, Topic.ADVENTURE, Topic.FILM)[it % 5]) }
+        val home = FeedBuilder.home(news + ideas + shorts("NASA", 12), emptyList(), emptySet(), NOW, 1)
+        val shape = home.joinToString("") { if (it is FeedItem.Entry) it.story.lead.topic.let { t -> if (t.isNews) "N" else if (t == Topic.SHORTS) "s" else "i" } else "|" }
+        assertEquals("NsNsiNsNsiNs|ssississisi", shape)
+        assertEquals(home.size, home.map { it.key }.toSet().size)
+    }
+
+    @Test fun `Shorts go round the subjects and the channels, mostly the main ones`() {
+        val names = listOf("Veritasium", "NileRed", "NASA", "Astrum", "Tate", "MoMA", "OpenAI", "NVIDIA", "Unity", "Blender", "Integza", "MIT", "KEXP", "GoPro", "Film Riot", "Tasting History")
+        val all = names.flatMap { shorts(it, 5) }
+        val order = FeedBuilder.shorts(all, NOW, 7).map { it.lead }
+        assertEquals(all.map { it.id }.toSet(), order.map { it.id }.toSet())
+        val channels = order.map { it.sourceId }
+        assertEquals("every channel once before any twice", names.size, channels.take(names.size).toSet().size)
+        val subjects = channels.take(24).map { Shorts.subjectOf(it) }
+        assertEquals("three in four are about a main subject", 18, subjects.count { it.main })
+        assertTrue("never the same subject twice running", subjects.zipWithNext().none { (a, b) -> a == b })
+        assertEquals("the same each time it is made", order, FeedBuilder.shorts(all.shuffled(), NOW, 7).map { it.lead })
+        // A channel with something new comes first among its subject's.
+        val fresh = FeedBuilder.shorts(all + shorts("NASA JPL", 2, 0), NOW, 7).map { it.lead }.filter { Shorts.subjectOf(it.sourceId) == Subject.SPACE }
+        assertEquals("NASA JPL 1", fresh.first().title)
+    }
+
+    @Test fun `Shorts seen before wait at the end`() {
+        val all = shorts("NASA", 4) + shorts("Tate", 4)
+        val seen = setOf(all[0].id, all[4].id)
+        val feed = FeedBuilder.topic(Topic.SHORTS, all, emptyList(), seen, NOW, 1)
+        assertEquals(8, feed.size)
+        assertEquals(seen, feed.takeLast(2).map { it.key }.toSet())
+    }
+
+    @Test fun `a newer feed goes in behind what has been shown`() {
+        fun feed(vararg names: String) = names.map { FeedItem.Entry(Story(post("s", it))) }
+        fun List<FeedItem>.names() = map { (it as FeedItem.Entry).story.lead.title }
+        assertEquals(listOf("a", "b", "x", "d", "c"), FeedBuilder.carryOn(feed("a", "b", "c", "d"), 2, feed("x", "b", "d", "a", "c")).names())
+        assertEquals(listOf("x"), FeedBuilder.carryOn(emptyList(), 2, feed("x")).names())
+        val old = feed("a", "b", "c", "d")
+        assertEquals("only what is still to come is taken out", listOf("a", "b", "d"), FeedBuilder.without(old, 2, setOf(old[0].key, old[2].key)).names())
+    }
+
+    @Test fun `reads a channel's Shorts`() {
+        fun entry(id: String, title: String, about: String) = """<entry><id>yt:video:$id</id><yt:videoId>$id</yt:videoId><title>$title</title><link rel="alternate" href="https://www.youtube.com/shorts/$id"/>
+            <published>2026-12-29T09:00:00+00:00</published><media:group><media:description>$about</media:description></media:group></entry>"""
+        val xml = """<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/"><title>Short videos</title>
+            ${entry("aaaaaaaaaaa", "What&apos;s hiding in this nebula? | NASA #shorts #space", "A new picture shows thousands of young stars.")}
+            ${entry("bbbbbbbbbbb", "Why does #Starship land twice? | NASA #shorts", "#space")}
+            ${entry("ccccccccccc", "Breaking the #1 rule | NASA", "Breaking the #1 rule!")}
+            ${entry("ddddddddddd", "This pen is great | NASA #ad", "")}
+            ${entry("eeeeeeeeeee", "This pen is also great | NASA", "#PenPartner")}
+            ${entry("fffffffffff", "#videogames #gta6", "")}</feed>"""
+        val nasa = Shorts.sources.first { it.name == "NASA" }
+        val posts = FeedParser.parse(nasa, xml, NOW).posts
+        assertEquals("hashtags, the channel's own name, adverts and Shorts without a title are gone", listOf("What's hiding in this nebula?", "Why does Starship land twice?", "Breaking the #1 rule"), posts.map { it.title })
+        assertEquals(listOf("A new picture shows thousands of young stars.", "", ""), posts.map { it.excerpt })
+        assertTrue(posts.all { it.isShort && it.isYouTube && !it.hasArticle && it.about == "Space" })
+        assertEquals("https://i.ytimg.com/vi/aaaaaaaaaaa/oar2.jpg", posts[0].image)
+        assertEquals("aaaaaaaaaaa", posts[0].videoId)
+    }
+
+    @Test fun `only an ending most titles share is taken off`() {
+        val titles = listOf("One - Sergey Levine", "Two - Sergey Levine", "Three - Terence Tao", "Four – how it began", "Five", "Six", "Seven", "Eight")
+        assertEquals(emptySet<String>(), usualEndings(titles))
+        assertEquals("One - Sergey Levine", shortTitle(titles[0], "Dwarkesh Patel", usualEndings(titles)))
+        assertEquals("Can this fly?", shortTitle("Can this fly? | FT #shorts", "Financial Times", setOf("FT")))
+        assertEquals("Amy Poehler on BODY HEAT", shortTitle("Amy Poehler on BODY HEAT | Criterion Closet Picks", "Criterion Collection"))
+        assertEquals("A Monet mural", shortTitle("A Monet mural | SHORTS", "Tate"))
+        assertEquals("Who's saving whom? | Kent Monkman", shortTitle("Who's saving whom? | Kent Monkman #art", "HENI Talks"))
+    }
+
+    @Test fun `every channel of Shorts has its own feed, subject and picture`() {
+        assertTrue(Shorts.sources.size >= 200)
+        for (s in Shorts.sources) {
+            assertTrue(s.name, Regex("sh-UC[A-Za-z0-9_-]{22}").matches(s.id) && s.url.endsWith("UUSH" + s.id.drop(5)) && s.icon != null)
+            assertNotEquals(s.name, Subject.YOURS, Shorts.subjectOf(s.id))
+        }
+        assertEquals(Subject.YOURS, Shorts.subjectOf("sh-UC0000000000000000000000"))
     }
 
     @Test fun `new inspiration joins the end without moving anything`() {

@@ -73,6 +73,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -160,7 +161,7 @@ fun App(vm: FeedViewModel) {
             comments = { vm.reading.value = Reading(it.commentsUrl ?: it.url, it); sheet.open() },
             save = vm::toggleSaved,
             share = { share(context, it) },
-            hide = { p -> stage.stop(); vm.hideSource(p.sourceId); message = Message("${p.sourceName} hidden", "Undo") { vm.unhide(p.sourceId) } },
+            hide = { p -> stage.stop(); vm.hideSource(p.sourceId); message = Message("${p.maker} hidden", "Undo") { vm.unhide(p.sourceId) } },
             view = { viewing = it },
             playConcert = { p -> vm.player.now.value.let { now -> if (now?.concertId == p.concertId && now?.error == null) vm.player.toggle() else vm.player.play(p.concertId!!, p.title) } },
             outside = { context.openOutside(Uri.parse(it)) },
@@ -181,7 +182,7 @@ fun App(vm: FeedViewModel) {
 
     CompositionLocalProvider(
         LocalPane provides pane, LocalIcons provides icons,
-        LocalOpenVideo provides { id -> (reading?.post?.takeIf { it.id == id } ?: vm.post(id) ?: saved.find { it.id == id })?.let { p -> reel.videoIn(p)?.let { actions.outside("https://www.youtube.com/watch?v=$it") } } },
+        LocalOpenVideo provides { id -> (reading?.post?.takeIf { it.id == id } ?: vm.post(id) ?: saved.find { it.id == id })?.let { p -> reel.videoIn(p)?.let { actions.outside(p.onYouTube(it)) } } },
     ) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Box(Modifier.fillMaxSize().layerBackdrop(pane)) {
@@ -209,7 +210,7 @@ fun App(vm: FeedViewModel) {
             val withVideo = stage.postId != null && stage.problem == null
             val rest by animateFloatAsState(if (withVideo) dock + stage.slot.height else dock + with(density) { 8.dp.toPx() }, spring(dampingRatio = 1f, stiffness = 300f), label = "rest")
             SideEffect { sheet.travel = tall - rest }
-            Player(stage, sheet, dock, shelf?.pager ?: places.here.takeIf { place == Place.HOME })
+            Player(stage, sheet, dock, shelf?.pager ?: places.here.takeIf { place == Place.HOME }, places.topics.takeIf { shelf == null && place == Place.HOME })
 
             // ---- what floats
             val away = Modifier.graphicsLayer { alpha = 1f - sheet.progress; translationY = sheet.progress * 170.dp.toPx() }
@@ -264,7 +265,7 @@ fun App(vm: FeedViewModel) {
 
 /** The one player, lined up with the post it belongs to, or parked at the top while that post's article is open. */
 @Composable
-internal fun Player(stage: VideoStage, sheet: SheetState, dock: Float, pager: PagerState?) {
+internal fun Player(stage: VideoStage, sheet: SheetState, dock: Float, pager: PagerState?, topics: PagerState? = null) {
     if (stage.fullScreen.active) BackHandler { stage.fullScreen.exit() }
     val frame = stage.frame ?: return
     val docked by remember(sheet) { derivedStateOf { sheet.up } }
@@ -274,7 +275,8 @@ internal fun Player(stage: VideoStage, sheet: SheetState, dock: Float, pager: Pa
         else -> Modifier
     }
     val slot = stage.slot
-    Box(
+    val normal = LocalViewConfiguration.current
+    CompositionLocalProvider(LocalViewConfiguration provides firmTouch()) { Box(
         // Until it has something to show it gets ready out of sight, behind the page.
         Modifier.zIndex(if (!stage.showing) OUT_OF_SIGHT else if (docked) OVER_ARTICLE else UNDER_BAR)
             .offset {
@@ -282,8 +284,8 @@ internal fun Player(stage: VideoStage, sheet: SheetState, dock: Float, pager: Pa
                 else lerp(slot.topLeft + stage.shift(), Offset(slot.left, dock), sheet.progress).round()
             }
             .then(with(LocalDensity.current) { Modifier.size(slot.width.toDp().coerceAtLeast(1.dp), slot.height.toDp().coerceAtLeast(1.dp)) })
-            .then(follow),
-    ) { key(frame) { AndroidView({ frame }, Modifier.fillMaxSize()) } }
+            .then(if (topics != null && !docked) Modifier.movesFeed(topics, Orientation.Horizontal) else Modifier),
+    ) { CompositionLocalProvider(LocalViewConfiguration provides normal) { Box(Modifier.fillMaxSize().then(follow)) { key(frame) { AndroidView({ frame }, Modifier.fillMaxSize()) } } } } }
 }
 
 /** Short messages at the top: which topic this is just after changing it, new stories waiting, and being offline. */

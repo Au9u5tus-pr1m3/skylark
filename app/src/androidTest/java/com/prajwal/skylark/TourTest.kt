@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.prajwal.skylark.data.FeedItem
 import com.prajwal.skylark.data.Post
+import com.prajwal.skylark.data.Topic
 import com.prajwal.skylark.ui.FeedViewModel
 import org.json.JSONObject
 import org.junit.After
@@ -38,8 +39,9 @@ class TourTest {
     private fun video(): JSONObject = player()?.video() ?: JSONObject().put("none", true)
     private fun full() = player()?.ask("JSON.stringify({ full: !!document.fullscreenElement })")?.optBoolean("full") == true
     private fun JSONObject.plays() = !optBoolean("none") && !optBoolean("paused", true)
-    private fun home(): List<Post> = vm.state.value.feeds!![null]!!.filterIsInstance<FeedItem.Entry>().map { it.story.lead }
-    private fun postInView(): Post? { val seen = screen().map { it.words }.toSet(); return home().firstOrNull { it.title in seen } }
+    private fun posts(topic: Topic?): List<Post> = vm.state.value.feeds!![topic]!!.filterIsInstance<FeedItem.Entry>().map { it.story.lead }
+    private fun home() = posts(null)
+    private fun postInView(topic: Topic? = null): Post? { val seen = screen().map { it.words }.toSet(); return posts(topic).firstOrNull { it.title in seen } }
 
     @Test(timeout = 900_000) fun tour() {
         assertTrue("posts arrive", await("Share", 90) != null)
@@ -145,6 +147,63 @@ class TourTest {
             check("music goes on over the next post", soon { onMain { vm.player.now.value?.playing } == true })
             tap("Stop and close player")
         }
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
+
+    /** Shorts, where nearly every touch lands on the video itself. */
+    @Test(timeout = 480_000) fun shorts() {
+        assertTrue("posts arrive", await("Share", 90) != null)
+        val mix = home().take(20)
+        note("for you: " + mix.joinToString("") { if (it.isShort) "s" else if (it.topic.isNews) "N" else "i" })
+        check("two posts in five are Shorts", mix.count { it.isShort } in 7..9)
+
+        check("Shorts are a topic", tap("Topics…") && tap("Shorts") && await("Topics. Showing Shorts") != null)
+        soon { video().let { it.plays() && it.optDouble("at") > 1 } }; shot("40-short")
+        val v = video(); note("short: $v")
+        val density = onMain { app.resources.displayMetrics.density }
+        val high = v.optDouble("height", 0.0) * density
+        check("a Short plays by itself", v.plays())
+        check("upright, ${v.opt("width")} by ${v.opt("height")}", v.optDouble("height") / v.optDouble("width") in 1.7..1.85 && v.optInt("seen") == 360)
+        check("over most of the screen: ${(high * 100 / size.y).toInt()}%", high > size.y * .6)
+        val p = IntArray(2); player()?.let { w -> onMain { w.getLocationOnScreen(p) } }
+        val middle = (p[1] + high / 2) / size.y
+        val timeline = (p[1] + high - 30 * density) / size.y
+
+        for ((speed, ms) in listOf("slow" to 900, "quick" to 200, "quick" to 160)) {
+            val from = posts(Topic.SHORTS).indexOf(postInView(Topic.SHORTS)); val before = video().optString("id")
+            swipe(.5, middle, .52, middle - .3, ms)
+            val moved = soon { video().let { it.plays() && it.optString("id") != before } }
+            val to = posts(Topic.SHORTS).indexOf(postInView(Topic.SHORTS))
+            check("a $speed swipe up on the video brings the next one: from $from to $to", moved && to == from + 1)
+        }
+        swipe(.5, middle - .15, .48, middle + .2, 220)
+        check("and down goes back", soon { posts(Topic.SHORTS).indexOf(postInView(Topic.SHORTS)) == 2 && video().plays() }); shot("41-short-again")
+
+        soon { video().optDouble("at") > 4 }
+        player()?.ask("(player.end(), '{}')")
+        check("it starts over when it ends: ${video()}", soon(8) { video().let { it.plays() && it.optDouble("at") < 3 } })
+
+        val last = video().optString("id")
+        swipe(.25, timeline, .8, timeline + .003, 300)
+        check("a drag along the timeline is the player's", find("Topics. Showing Shorts") != null && video().let { it.plays() && it.optString("id") == last })
+        swipe(.85, middle, .15, middle + .01, 260)
+        check("a sideways swipe on the video changes topic", await("Topics. Showing Tech & AI") != null)
+        check("and the Short stops", soon { video().let { !it.plays() || it.optString("id") != last } }); shot("42-swiped-sideways")
+        val watched = posts(Topic.SHORTS).take(4).map { it.id }.toSet()
+        back()
+        check("Shorts watched there don't come again in For you", await("Topics. Showing For you") != null && home().none { it.id in watched })
+
+        for (i in 0..6) { if (postInView()?.isShort == true) break; next() }
+        soon { video().plays() }; shot("43-short-in-for-you")
+        check("a Short in For you plays too", postInView()?.isShort == true && video().let { it.plays() && it.optInt("seen") == 360 })
+        check("saves", tap("Save") && await("Remove from saved") != null)
+        tap("Saved"); shot("44-saved-short")
+        tap(size.x / 2, await("Remove from saved")!!.box.centerY())
+        check("and opens upright from there", await("Back to saved") != null && soon { video().let { it.plays() && it.optInt("seen") == 360 } }); shot("45-saved-short-open")
+        back()
+
+        tap("Sources"); shot("46-folders")
+        check("the Shorts channels are in folders", tap("Space") && await("Astrum") != null); shot("47-folder-open")
         assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
     }
 }

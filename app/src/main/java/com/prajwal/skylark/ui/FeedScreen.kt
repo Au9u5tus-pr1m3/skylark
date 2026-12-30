@@ -49,6 +49,7 @@ val Topic?.title get() = this?.label ?: "For you"
 
 val Topic?.icon get() = when (this) {
     null -> R.drawable.ic_topic_you
+    Topic.SHORTS -> R.drawable.ic_topic_shorts
     Topic.TECH -> R.drawable.ic_topic_tech
     Topic.MARKETS -> R.drawable.ic_topic_markets
     Topic.LEARN -> R.drawable.ic_topic_learn
@@ -72,18 +73,23 @@ fun rememberFeedPlaces(): FeedPlaces {
     return remember { FeedPlaces(topics) }
 }
 
+/** Thumbs travel in arcs. Changing topic takes a clearly sideways swipe, so a flick up never does it by accident. */
+@Composable
+fun firmTouch(): ViewConfiguration {
+    val normal = LocalViewConfiguration.current
+    return remember(normal) { object : ViewConfiguration by normal { override val touchSlop get() = normal.touchSlop * 2.6f } }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedScreen(
     state: FeedState, places: FeedPlaces, active: Boolean, reel: Reel,
-    onRefresh: () -> Unit, onSeen: (List<FeedItem>) -> Unit, onNearEnd: (Topic?) -> Unit, onLook: (List<Post>) -> Unit, onSources: () -> Unit,
+    onRefresh: () -> Unit, onSeen: (Topic?, List<FeedItem>) -> Unit, onNearEnd: (Topic?) -> Unit, onLook: (List<Post>) -> Unit, onSources: () -> Unit,
 ) {
     val topics = places.topics
     val normal = LocalViewConfiguration.current
-    // Thumbs travel in arcs. Changing topic takes a clearly sideways swipe, so a flick up never does it by accident.
-    val firm = remember(normal) { object : ViewConfiguration by normal { override val touchSlop get() = normal.touchSlop * 2.6f } }
 
-    CompositionLocalProvider(LocalViewConfiguration provides firm) {
+    CompositionLocalProvider(LocalViewConfiguration provides firmTouch()) {
         HorizontalPager(topics, Modifier.fillMaxSize(), key = { it }) { page ->
             CompositionLocalProvider(LocalViewConfiguration provides normal) {
                 val topic = feeds[page]
@@ -104,7 +110,7 @@ fun FeedScreen(
                     else PostPager(
                         shown, posts, active && topics.settledPage == page && !topics.isScrollInProgress || active && topics.currentPage == page && reel.stage.postId != null, reel,
                         sideways = { (page - topics.currentPage - topics.currentPageOffsetFraction) * topics.layoutInfo.pageSize },
-                        onSeen = onSeen, onNearEnd = { onNearEnd(topic) }, onLook = onLook,
+                        onSeen = { onSeen(topic, it) }, onNearEnd = { onNearEnd(topic) }, onLook = onLook,
                     ) { CaughtUp(topic, reel.room) }
                 }
             }
@@ -147,7 +153,7 @@ private fun CaughtUp(topic: Topic?, room: PaddingValues) = Box(Modifier.fillMaxS
         )
         if (topic == null) {
             Spacer(Modifier.height(12.dp))
-            Text("No more news for now. Keep swiping for things to learn, art, music, adventure and film.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .75f), textAlign = TextAlign.Center)
+            Text("No more news for now. Keep swiping for Shorts, things to learn, art, music, adventure and film.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .75f), textAlign = TextAlign.Center)
         }
     }
 }

@@ -12,7 +12,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.room.Room
@@ -69,7 +72,8 @@ class ScreenshotTest {
         val snap = runBlocking { repo.seed(); repo.refresh(); repo.snapshot() }
         val t = System.currentTimeMillis()
         val home = FeedBuilder.home(snap.posts, snap.sources, emptySet(), t, 1).filterIsInstance<FeedItem.Entry>().map { it.story }
-        val film = snap.posts.filter { it.isYouTube }.sortedByDescending { it.publishedAt }
+        val shorts = FeedBuilder.shorts(snap.posts, t, 1)
+        val film = snap.posts.filter { it.isYouTube && !it.isShort }.sortedByDescending { it.publishedAt }
         val quiet = PostActions({}, {}, {}, {}, {}, {}, {}, {}, {})
         val stage = VideoStage(rule.activity, rule.activity)
         val sheet = SheetState(CoroutineScope(Dispatchers.Main), false) {}
@@ -80,6 +84,10 @@ class ScreenshotTest {
             post("news", home.first { it.lead.image != null && it.lead.videoId == null && it.lead.topic.isNews && it.lead.excerpt.length > 120 }),
             post("grouped", home.firstOrNull { it.outlets.size > 1 }),
             post("video", film.first { it.sourceName == "Johnny Harris" }.let { Story(it) }),
+            post("short", shorts.first { it.lead.excerpt.length > 90 && it.lead.title.length in 60..90 }),
+            post("short-2", shorts.first { it.lead.sourceName == "Tate" }),
+            post("short-3", shorts.first { it.lead.sourceName == "Astrum" }),
+            post("short-light", shorts.first { it.lead.excerpt.length > 90 && it.lead.title.length < 40 }, dark = false),
             post("art", home.first { it.lead.sourceId == "artic" || it.lead.sourceId == "met" }),
             post("words", home.first { it.lead.sourceId == "hn" && it.lead.image == null }),
             Scene("concert") { room -> PostPage(concert, reel(room, NowPlaying(concert.lead.concertId!!, concert.lead.title, "Happy Together", 1, 14, true, false))) },
@@ -88,11 +96,12 @@ class ScreenshotTest {
             post("art-light", home.last { it.lead.isArtwork && it.lead.sourceId != "cleveland" }, dark = false),
             Scene("saved") { room -> SavedScreen(home.take(9).map { it.lead }, room, 0, { _, _ -> }, {}) },
             Scene("sources") { room -> SourcesScreen(snap.sources.sortedWith(compareBy({ it.topic }, { it.name.lowercase() })), room, false, {}, { _, _ -> }, {}, { error("") }, {}) },
+            Scene("sources-folder") { room -> SourcesScreen(snap.sources.sortedWith(compareBy({ it.topic }, { it.name.lowercase() })), room, false, {}, { _, _ -> }, {}, { error("") }, {}) },
             Scene("sources-light", dark = false) { room -> SourcesScreen(snap.sources.filter { it.topic == Topic.LEARN }.sortedBy { it.name.lowercase() }, room, false, {}, { _, _ -> }, {}, { error("") }, {}) },
             Scene("menu") { room -> PostPage(home[2], reel(room)) },
-            Scene("caught-up") { room -> FeedScreen(FeedState(feeds = mapOf(null to listOf(FeedItem.CaughtUp, FeedItem.Entry(home[0])))), rememberFeedPlaces(), true, reel(room), {}, {}, {}, {}, {}) },
-            Scene("first-launch") { room -> FeedScreen(FeedState(refreshing = true), rememberFeedPlaces(), true, reel(room), {}, {}, {}, {}, {}) },
-            Scene("offline") { room -> FeedScreen(FeedState(feeds = emptyMap(), offline = true), rememberFeedPlaces(), true, reel(room), {}, {}, {}, {}, {}) },
+            Scene("caught-up") { room -> FeedScreen(FeedState(feeds = mapOf(null to listOf(FeedItem.CaughtUp, FeedItem.Entry(home[0])))), rememberFeedPlaces(), true, reel(room), {}, { _, _ -> }, {}, {}, {}) },
+            Scene("first-launch") { room -> FeedScreen(FeedState(refreshing = true), rememberFeedPlaces(), true, reel(room), {}, { _, _ -> }, {}, {}, {}) },
+            Scene("offline") { room -> FeedScreen(FeedState(feeds = emptyMap(), offline = true), rememberFeedPlaces(), true, reel(room), {}, { _, _ -> }, {}, {}, {}) },
             post("big-text", home.first { it.lead.image != null && it.lead.excerpt.length > 200 }, fonts = 1.5f),
         ).let { all -> System.getProperty("shots")?.takeIf { it.isNotEmpty() }?.split(',')?.let { want -> all.filter { it.name in want } } ?: all }
 
@@ -117,6 +126,10 @@ class ScreenshotTest {
                 }
             }
         }
-        for (s in scenes) { now = s; shot(prefix + s.name) }
+        for (s in scenes) {
+            now = s
+            if (s.name == "sources-folder") { rule.waitForIdle(); rule.onNodeWithText("Space").performSemanticsAction(SemanticsActions.OnClick) }
+            shot(prefix + s.name)
+        }
     }
 }

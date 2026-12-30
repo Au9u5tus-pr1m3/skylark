@@ -17,7 +17,7 @@ object Catalog {
     private fun yt(name: String, topic: Topic, channelId: String) =
         Source("yt-$channelId", name, topic, Kind.YOUTUBE, youtubeFeed(channelId), icon = Icons[channelId])
 
-    val sources: List<Source> = listOf(
+    val sources: List<Source> = Shorts.sources + listOf(
         // Tech & AI: straight from the people making it
         rss("openai", "OpenAI", Topic.TECH, "https://openai.com/news/rss.xml", official = true),
         rss("google-ai", "Google AI", Topic.TECH, "https://blog.google/technology/ai/rss/", official = true),

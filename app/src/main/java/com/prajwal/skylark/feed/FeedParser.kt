@@ -3,6 +3,7 @@ package com.prajwal.skylark.feed
 import com.prajwal.skylark.data.Kind
 import com.prajwal.skylark.data.Post
 import com.prajwal.skylark.data.Source
+import com.prajwal.skylark.data.Topic
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -40,7 +41,8 @@ object FeedParser {
         if (source.kind == Kind.TRENDING_REPOS) return ParsedFeed(source.name, repos(source, doc, now))
         val title = plain((doc.selectFirst("channel > title") ?: doc.selectFirst("feed > title"))?.text().orEmpty())
         val usual = if (source.kind == Kind.YOUTUBE) usualLines(doc.getElementsByTag("media:description").map { it.wholeText() }) else emptySet()
-        val posts = doc.select("item, entry").mapNotNull { runCatching { post(source, it, now, usual) }.getOrNull() }
+        val endings = if (source.topic == Topic.SHORTS) usualEndings(doc.select("entry").mapNotNull { it.child("title")?.let(::plain) }) else null
+        val posts = doc.select("item, entry").mapNotNull { runCatching { if (endings != null) short(source, it, now, usual, endings) else post(source, it, now, usual) }.getOrNull() }
             .distinctBy { it.id }.sortedByDescending { it.publishedAt }.take(KEEP)
         return ParsedFeed(title, posts)
     }
@@ -73,7 +75,18 @@ object FeedParser {
         )
     }
 
+    /** There are plenty more where the ones that are really adverts came from. */
+    private fun short(source: Source, e: Element, now: Long, usual: Set<String>, endings: Set<String>): Post? {
+        val p = post(source, e, now, usual) ?: return null
+        if (isAdvert(p.title, e.getElementsByTag("media:description").firstOrNull()?.wholeText().orEmpty())) return null
+        val title = shortTitle(p.title, source.name, endings).ifEmpty { return null }
+        return p.copy(title = title, excerpt = p.excerpt.takeUnless { it.trimEnd('.', '!', '?').equals(title.trimEnd('.', '!', '?'), ignoreCase = true) }.orEmpty(), image = uprightThumbnail(p.videoId!!))
+    }
+
     fun thumbnail(videoId: String) = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+
+    /** The whole upright picture. Nearly every Short has one. */
+    fun uprightThumbnail(videoId: String) = "https://i.ytimg.com/vi/$videoId/oar2.jpg"
 
     /** The day's most starred projects, keeping the ones about AI. */
     private fun repos(source: Source, doc: Element, now: Long): List<Post> {

@@ -39,6 +39,9 @@ import kotlin.math.hypot
 /** Tells YouTube which app is showing the video. It refuses to play (error 153) without this. */
 private const val APP_ORIGIN = "https://com.prajwal.skylark"
 
+/** How much of the player, from the bottom, belongs to its timeline. */
+internal const val TIMELINE_DP = 72
+
 private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
 
 internal fun isVideoId(id: String) = VIDEO_ID.matches(id)
@@ -83,6 +86,7 @@ class VideoStage(private val context: Context, activity: Activity?) {
 
     internal var web: WebView? = null; private set
     private var videoId: String? = null
+    private var again = false
     private var stuck = false
     private var playing = false
     private var resume = false
@@ -90,7 +94,8 @@ class VideoStage(private val context: Context, activity: Activity?) {
     private var wantsSound: Boolean? = null
     private val later = Handler(Looper.getMainLooper())
 
-    fun play(postId: String, videoId: String) {
+    /** @param again whether it starts over when it ends, as Shorts do. */
+    fun play(postId: String, videoId: String, again: Boolean = false) {
         if (this.postId == postId && this.videoId == videoId && problem == null) return
         if (!isVideoId(videoId)) return
         // A player that never got going won't by itself.
@@ -98,10 +103,11 @@ class VideoStage(private val context: Context, activity: Activity?) {
         muted = shouldBeQuiet()
         this.postId = postId
         this.videoId = videoId
+        this.again = again
         showing = false
         problem = null
         val web = web
-        if (web != null) web.evaluateJavascript("show('$videoId', $muted)", null) else create(videoId)
+        if (web != null) web.evaluateJavascript("show('$videoId', $muted, $again)", null) else create(videoId)
         // Whatever goes wrong, never leave someone looking at an empty box.
         later.removeCallbacksAndMessages(null)
         later.postDelayed({ if (!showing && problem == null) fail(Problem.FAILED) }, 15_000)
@@ -124,7 +130,7 @@ class VideoStage(private val context: Context, activity: Activity?) {
         val video = videoId ?: return
         tearDown()
         postId = null
-        play(post, video)
+        play(post, video, again)
     }
 
     fun toggleSound() {
@@ -208,7 +214,7 @@ class VideoStage(private val context: Context, activity: Activity?) {
             layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
             addView(made, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
-        made.loadDataWithBaseURL(APP_ORIGIN, page(videoId, muted), "text/html", "utf-8", null)
+        made.loadDataWithBaseURL(APP_ORIGIN, page(videoId, muted, again), "text/html", "utf-8", null)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -274,11 +280,11 @@ class VideoStage(private val context: Context, activity: Activity?) {
 
     internal companion object {
         /** Swapped in tests, as YouTube won't play on test machines. */
-        var page: (String, Boolean) -> String = ::playerPage
+        var page: (String, Boolean, Boolean) -> String = ::playerPage
     }
 }
 
-internal fun playerPage(videoId: String, quiet: Boolean): String {
+internal fun playerPage(videoId: String, quiet: Boolean, again: Boolean): String {
     require(isVideoId(videoId))
     return """
         <!doctype html><html><head>
@@ -287,7 +293,7 @@ internal fun playerPage(videoId: String, quiet: Boolean): String {
         <style>html, body { margin: 0; height: 100%; overflow: hidden; background: transparent } #player { display: block; width: 100%; height: 100%; border: 0 }</style>
         </head><body><div id="player"></div>
         <script>
-        var player, up = false, want = { id: '$videoId', quiet: $quiet };
+        var player, up = false, rounds = 0, want = { id: '$videoId', quiet: $quiet, again: $again };
         function tell(s) { if (window.skylark) skylark.postMessage(s); else location.href = 'skylark:' + encodeURIComponent(s); }
         function now() { try { return player.getVideoData().video_id || ''; } catch (e) { return ''; } }
         function onYouTubeIframeAPIReady() {
@@ -300,17 +306,22 @@ internal fun playerPage(videoId: String, quiet: Boolean): String {
               onReady: function () {
                 up = true;
                 if (!want || want.rest) player.stopVideo();
-                else if (want.id !== first) show(want.id, want.quiet);
+                else if (want.id !== first) show(want.id, want.quiet, want.again);
                 else tell('ready');
               },
-              onStateChange: function (e) { tell('state ' + e.data + ' ' + now()); },
+              onStateChange: function (e) {
+                // Over and over, but not for ever, or a phone left lying on a Short would never go to sleep.
+                if (e.data === 0 && want && want.again && (now() || want.id) === want.id && ++rounds < 12) { player.seekTo(0, true); player.playVideo(); }
+                else tell('state ' + e.data + ' ' + now());
+              },
               onAutoplayBlocked: function () { tell('blocked'); },
               onError: function (e) { tell('error ' + e.data); }
             }
           });
         }
-        function show(id, silent) {
-          want = { id: id, quiet: silent };
+        function show(id, silent, again) {
+          want = { id: id, quiet: silent, again: again };
+          rounds = 0;
           if (!up) return;
           quiet(silent);
           player.loadVideoById(id);
@@ -324,11 +335,12 @@ internal fun playerPage(videoId: String, quiet: Boolean): String {
 }
 
 /**
- * Lets a swipe up or down that starts on the video move the feed, while a sideways drag, as when seeking, stays with
- * the player. A page may only claim a gesture once its direction is known.
+ * Lets a swipe that starts on the video move the feed, up and down or on to another topic. Only a sideways drag along the
+ * bottom, where the player has its timeline, stays with the player. A page may not claim a gesture by itself.
  */
 private class SwipeThrough(context: Context) : FrameLayout(context) {
     private val enough = ViewConfiguration.get(context).scaledTouchSlop / 2f
+    private val timeline = TIMELINE_DP * resources.displayMetrics.density
     private var x = 0f
     private var y = 0f
     private var decided = false
@@ -340,7 +352,7 @@ private class SwipeThrough(context: Context) : FrameLayout(context) {
             MotionEvent.ACTION_DOWN -> { x = event.x; y = event.y; decided = false }
             MotionEvent.ACTION_MOVE -> if (!decided && hypot(event.x - x, event.y - y) > enough) {
                 decided = true
-                if (abs(event.x - x) > abs(event.y - y)) super.requestDisallowInterceptTouchEvent(true)
+                if (y > height - timeline && abs(event.x - x) > abs(event.y - y)) super.requestDisallowInterceptTouchEvent(true)
             }
         }
         return super.dispatchTouchEvent(event)

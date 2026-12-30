@@ -45,7 +45,7 @@ class MediaTest {
     @Test fun `a bad video id never reaches the page`() {
         assertFalse(isVideoId("abc');alert("))
         assertFalse(isVideoId("dQw4w9WgXcQ\n"))
-        assertTrue(playerPage("dQw4w9WgXcQ", false).contains("{ id: 'dQw4w9WgXcQ', quiet: false }"))
+        assertTrue(playerPage("dQw4w9WgXcQ", false, true).contains("{ id: 'dQw4w9WgXcQ', quiet: false, again: true }"))
         val stage = VideoStage(compose.activity, compose.activity)
         compose.runOnUiThread { stage.play("post", "nope") }
         assertNull(stage.postId)

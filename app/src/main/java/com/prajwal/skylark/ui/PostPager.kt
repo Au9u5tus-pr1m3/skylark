@@ -33,8 +33,9 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.round
 
-/** How far a slow drag has to go to count as meant, as part of the screen. */
+/** How far a slow drag has to go to count as meant, as part of the screen. Changing topic takes more. */
 private const val ENOUGH = .18f
+private const val ENOUGH_SIDEWAYS = .4f
 private val landing = spring<Float>(dampingRatio = 1f, stiffness = 420f)
 
 /** A short flick is enough, and even the hardest one moves a single post. */
@@ -47,9 +48,10 @@ private fun oneAtATime(pager: PagerState) = PagerDefaults.flingBehavior(pager, P
  * very fast flick, and otherwise goes back to where it was, so the landing is worked out here by the same rules.
  */
 @Composable
-fun Modifier.movesFeed(pager: PagerState): Modifier {
+fun Modifier.movesFeed(pager: PagerState, way: Orientation = Orientation.Vertical): Modifier {
     val fast = with(LocalDensity.current) { 400.dp.toPx() }
-    val land = remember(pager, fast) {
+    val enough = if (way == Orientation.Vertical) ENOUGH else ENOUGH_SIDEWAYS
+    val land = remember(pager, fast, enough) {
         object : FlingBehavior {
             override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
                 val at = pager.currentPage + pager.currentPageOffsetFraction
@@ -57,8 +59,8 @@ fun Modifier.movesFeed(pager: PagerState): Modifier {
                 val page = when {
                     initialVelocity > fast -> floor(at) + 1
                     initialVelocity < -fast -> ceil(at) - 1
-                    at - from > ENOUGH -> floor(at) + 1
-                    from - at > ENOUGH -> floor(at)
+                    at - from > enough -> floor(at) + 1
+                    from - at > enough -> floor(at)
                     else -> round(at)
                 }.coerceIn(0f, pager.pageCount - 1f)
                 var done = 0f
@@ -67,7 +69,7 @@ fun Modifier.movesFeed(pager: PagerState): Modifier {
             }
         }
     }
-    return scrollable(pager, Orientation.Vertical, reverseDirection = true, flingBehavior = land)
+    return scrollable(pager, way, reverseDirection = true, flingBehavior = land)
 }
 
 /**
@@ -91,11 +93,11 @@ fun PostPager(
         LaunchedEffect(pager, stage) {
             val index by derivedStateOf { current.indexOfFirst { it.key == stage.postId } }
             stage.shift = { Offset(sideways(), (index - pager.currentPage - pager.currentPageOffsetFraction) * pager.layoutInfo.pageSize) }
-            snapshotFlow { postAt(pager.settledPage)?.let { p -> p.id to now.videoIn(p) } }.distinctUntilChanged().collectLatest { here ->
+            snapshotFlow { postAt(pager.settledPage)?.let { p -> Triple(p.id, now.videoIn(p), p.isShort) } }.distinctUntilChanged().collectLatest { here ->
                 if (here?.first != stage.postId) stage.stop()
                 val video = here?.second ?: return@collectLatest
                 delay(280)
-                stage.play(here.first, video)
+                stage.play(here.first, video, again = here.third)
             }
         }
         LaunchedEffect(pager, stage) { snapshotFlow { postAt(pager.currentPage)?.id }.collect { if (it != stage.postId) stage.stop() } }

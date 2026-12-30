@@ -49,7 +49,9 @@ class SwipeTest {
 
     private val home = (0..9).map { FeedItem.Entry(Story(post("h$it", "Home story $it", video = if (it == 2 || it == 3) "aaaaaaaaaa$it" else null))) }
     private val tech = (0..5).map { FeedItem.Entry(Story(post("t$it", "Only tech $it", video = if (it == 0) "bbbbbbbbbbb" else null))) }
-    private var state by mutableStateOf(FeedState(feeds = mapOf(null to home, Topic.TECH to tech)))
+    /** The topic a sideways swipe from Home leads to. */
+    private val beside = feeds[1]
+    private var state by mutableStateOf(FeedState(feeds = mapOf(null to home, beside to tech)))
     private val stage by lazy { VideoStage(compose.activity, compose.activity) }
     private lateinit var sheet: SheetState
     private lateinit var places: FeedPlaces
@@ -76,7 +78,7 @@ class SwipeTest {
     @Composable
     private fun Screen(actions: PostActions) = FeedScreen(
         state, places, true, Reel(stage, sheet, actions, emptySet(), null, emptyMap(), PaddingValues(top = 40.dp, bottom = 100.dp)),
-        { refreshes++ }, { items -> seen += items.map { it.key } }, {}, {}, {},
+        { refreshes++ }, { _, items -> seen += items.map { it.key } }, {}, {}, {},
     )
 
     private val at get() = places.here!!.currentPage
@@ -133,18 +135,18 @@ class SwipeTest {
         assertNull(stage.postId)
     }
 
-    @Test fun `a swipe that starts on the video moves the feed, a sideways one is the video's`() {
+    /** The feed with its player above it, resting on a post that has a video. A web page claims every touch and asks for no interruptions. */
+    private fun startWithPlayer(): MutableList<Int> {
         val actions = PostActions({}, {}, {}, {}, {}, {}, {}, {}, {})
         compose.setContent {
             val scope = androidx.compose.runtime.rememberCoroutineScope()
             sheet = androidx.compose.runtime.remember { SheetState(scope, false) {} }
             places = rememberFeedPlaces()
-            SkylarkTheme { androidx.compose.foundation.layout.Box { Screen(actions); Player(stage, sheet, 60f, places.here) } }
+            SkylarkTheme { androidx.compose.foundation.layout.Box { Screen(actions); Player(stage, sheet, 60f, places.here, places.topics) } }
         }
         rest()
         repeat(2) { feed.performTouchInput { swipeUp(durationMillis = 100) }; rest() }
         assertEquals("h2", stage.postId)
-        // A web page claims every touch and asks for no interruptions.
         val touches = mutableListOf<Int>()
         compose.runOnUiThread {
             stage.pretendShowing()
@@ -153,13 +155,13 @@ class SwipeTest {
             }, android.view.ViewGroup.LayoutParams(-1, -1))
         }
         rest()
+        return touches
+    }
+
+    @Test fun `a swipe that starts on the video moves the feed`() {
+        val touches = startWithPlayer()
         val y = stage.slot.center.y
         val root = compose.onRoot()
-        root.performTouchInput { swipe(Offset(centerX, y), Offset(centerX + 200f, y + 12f), durationMillis = 200) }
-        rest()
-        assertEquals("sideways, as when seeking, stays with the player", listOf(0, 2, 1), touches.distinct())
-        assertEquals("h2", stage.postId)
-        touches.clear()
         fun drag(by: Float, ms: Long) { root.performTouchInput { swipe(Offset(centerX, y), Offset(centerX, y + by), durationMillis = ms) }; rest() }
         drag(-700f, 140)
         assertEquals("a flick, after $touches", 3, at)
@@ -174,6 +176,59 @@ class SwipeTest {
         drag(-1400f, 60)
         assertEquals("the hardest flick is still one post", 3, at)
         assertEquals("h3", stage.postId)
+    }
+
+    @Test fun `a sideways swipe from the video changes topic, except along its timeline`() {
+        val touches = startWithPlayer()
+        val root = compose.onRoot()
+        fun drag(y: Float, by: Offset, ms: Long) { root.performTouchInput { swipe(Offset(centerX, y), Offset(centerX, y) + by, durationMillis = ms) }; rest() }
+        val middle = stage.slot.center.y
+        val timeline = stage.slot.bottom - 60f
+        drag(timeline, Offset(-420f, 12f), 200)
+        assertEquals("seeking stays with the player", listOf(0, 2, 1), touches.distinct())
+        assertEquals(0, places.topics.currentPage)
+        assertEquals("h2", stage.postId)
+        drag(middle, Offset(-150f, 5f), 900)
+        assertEquals("a small nudge falls back", 0, places.topics.currentPage)
+        assertEquals("h2", stage.postId)
+        drag(middle, Offset(-330f, -420f), 160)
+        assertEquals("a thumb's arc is a swipe up", 0, places.topics.currentPage)
+        assertEquals(3, at)
+        drag(stage.slot.center.y, Offset(-420f, 20f), 160)
+        assertEquals("a flick to the side", 1, places.topics.currentPage)
+        assertEquals("the topic's own video takes over", "t0", stage.postId)
+        compose.runOnUiThread { stage.pretendShowing() }
+        rest()
+        drag(stage.slot.center.y, Offset(420f, -20f), 160)
+        assertEquals("and back", 0, places.topics.currentPage)
+        assertEquals("the feed is where it was", 3, at)
+        assertEquals("h3", stage.postId)
+    }
+
+    private fun short(id: String, video: String) = FeedItem.Entry(Story(Post(
+        id = id, sourceId = "sh-UCLA_DiR1FfKNvjuUpBHmylQ", sourceName = "NASA", topic = Topic.SHORTS, title = "Short $id", excerpt = "What it shows.",
+        url = "https://www.youtube.com/shorts/$video", videoId = video, publishedAt = System.currentTimeMillis(), fetchedAt = 0,
+    )))
+
+    @Test fun `a Short is upright, nearly as tall as the screen, and the same size as the next`() {
+        state = FeedState(feeds = mapOf(null to listOf(short("s1", "aaaaaaaaaa1"), short("s2", "aaaaaaaaaa2")) + home))
+        start()
+        rest()
+        assertEquals("s1", stage.postId)
+        val first = stage.slot
+        assertEquals("9 to 16", 16f / 9, first.height / first.width, .01f)
+        // 411 by 914, less the status bar, the bar at the bottom and the words.
+        val density = compose.activity.resources.displayMetrics.density
+        assertTrue("${first.height / density} tall", first.height / density > 600)
+        assertTrue("all of it on the screen", first.left >= 0 && first.top >= 0)
+        compose.onAllNodesWithText("What it shows.")[0].assertExists()
+        feed.performTouchInput { swipeUp(durationMillis = 100) }
+        rest()
+        assertEquals("s2", stage.postId)
+        assertEquals(first, stage.slot)
+        feed.performTouchInput { swipeUp(durationMillis = 100) }
+        rest()
+        assertNull("and it stops on a post without one", stage.postId)
     }
 
     @Test fun `flicking past does not count as seen`() {
@@ -239,10 +294,10 @@ class SwipeTest {
         start()
         repeat(9) { feed.performTouchInput { swipeUp(durationMillis = 100) }; rest() }
         assertEquals(9, at)
-        state = state.copy(feeds = mapOf(null to home.take(4), Topic.TECH to tech))
+        state = state.copy(feeds = mapOf(null to home.take(4), beside to tech))
         rest()
         assertEquals(3, at)
-        state = state.copy(feeds = mapOf(null to emptyList(), Topic.TECH to tech))
+        state = state.copy(feeds = mapOf(null to emptyList(), beside to tech))
         rest()
         compose.onNodeWithText("Nothing here right now").assertExists()
     }

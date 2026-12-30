@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Installing this version over 0.1 must keep what was saved, hidden, added and seen. */
+/** Installing this version over an older one must keep what was saved, hidden, added and seen. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
 class UpdateTest {
@@ -33,12 +33,21 @@ class UpdateTest {
         "INSERT INTO seen VALUES('p1',7)",
     )
 
-    @Test fun `an update from version 0_1 keeps everything`() = runBlocking {
+    /** What 0.2 made of them, with its own mark in place of the older one. */
+    private val newer = listOf(
+        "ALTER TABLE sources ADD COLUMN icon TEXT", "ALTER TABLE posts ADD COLUMN looked INTEGER NOT NULL DEFAULT 0",
+        "UPDATE sources SET kind = 'HACKER_NEWS' WHERE id = 'hn'", "UPDATE room_master_table SET identity_hash = '0bbbe318284b57053ed241cc14839fc0'",
+    )
+
+    @Test fun `an update from version 0_1 keeps everything`() = update(old, 1)
+    @Test fun `an update from version 0_2 keeps everything`() = update(old + newer, 2)
+
+    private fun update(made: List<String>, version: Int) = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase("skylark.db")
         context.getDatabasePath("skylark.db").apply { parentFile!!.mkdirs() }.let { SQLiteDatabase.openOrCreateDatabase(it, null) }.use { db ->
-            old.forEach(db::execSQL)
-            db.version = 1
+            made.forEach(db::execSQL)
+            db.version = version
         }
         val db = Room.databaseBuilder(context, Db::class.java, "skylark.db").addMigrations(Db.FROM_1_TO_2).build()
         Repository(db, com.prajwal.skylark.net.Net(), clock = { 100 }).seed()
@@ -47,9 +56,24 @@ class UpdateTest {
         assertFalse("a hidden source stays hidden", sources.getValue("petapixel").enabled)
         assertTrue("an added source stays", "my-site.com/feed" in sources)
         assertTrue("new sources arrive switched on", sources.getValue("yt-UCHnyfMqiRRG1u-2MsSQLbXA").enabled)
+        assertTrue("and so do Shorts", sources.getValue("sh-UCHnyfMqiRRG1u-2MsSQLbXA").let { it.enabled && it.topic == Topic.SHORTS })
         assertNotNull(sources.getValue("petapixel").icon)
         assertEquals(listOf("p1"), db.posts().seenIds())
         db.openHelper.readableDatabase.query("SELECT title, savedAt, looked FROM posts").use { it.moveToFirst(); assertEquals("Kept", it.getString(0)); assertEquals(99, it.getLong(1)); assertEquals(0, it.getInt(2)) }
+        db.close()
+    }
+
+    @Test fun `each source keeps only its latest, but news and saved posts are left alone`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), Db::class.java).build()
+        fun post(source: String, n: Int, topic: Topic) = Post("$source$n", source, source, topic, "t", "", "https://a.b/$source$n", publishedAt = n.toLong(), fetchedAt = 1)
+        db.posts().add((1..50).flatMap { listOf(post("short", it, Topic.SHORTS), post("news", it, Topic.TECH)) } + post("quiet", 1, Topic.ART))
+        db.posts().setSaved("short3", 9)
+        db.sources().add(listOf("short", "news", "quiet").map { Source(it, it, Topic.TECH, Kind.RSS, "https://a.b") })
+        db.posts().keepLatest(40)
+        val left = db.posts().live().groupBy { it.sourceId }
+        assertEquals((11..50).toList() + 3, left.getValue("short").sortedBy { it.savedAt != null }.map { it.publishedAt.toInt() }.let { it.dropLast(1).sorted() + it.last() })
+        assertEquals(50, left.getValue("news").size)
+        assertEquals(1, left.getValue("quiet").size)
         db.close()
     }
 }

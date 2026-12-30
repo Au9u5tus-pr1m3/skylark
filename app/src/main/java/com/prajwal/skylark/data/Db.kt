@@ -27,8 +27,8 @@ interface SourceDao {
     @Query("DELETE FROM sources WHERE builtIn = 1 AND id NOT IN (:keep)")
     suspend fun dropRetired(keep: List<String>)
 
-    @Query("UPDATE sources SET enabled = :on WHERE id = :id")
-    suspend fun setEnabled(id: String, on: Boolean)
+    @Query("UPDATE sources SET enabled = :on WHERE id IN (:ids)")
+    suspend fun setEnabled(ids: List<String>, on: Boolean)
 
     @Query("UPDATE sources SET lastOk = :at, lastError = NULL, etag = :etag, lastModified = :modified WHERE id = :id")
     suspend fun succeeded(id: String, at: Long, etag: String?, modified: String?)
@@ -76,6 +76,13 @@ interface PostDao {
             OR (topic NOT IN ('TECH','MARKETS') AND id IN (SELECT postId FROM seen WHERE at < :cutoff)))""",
     )
     suspend fun prune(cutoff: Long)
+
+    /** What nobody has got round to would otherwise pile up for ever, so each source keeps only its latest. */
+    @Query(
+        """DELETE FROM posts WHERE savedAt IS NULL AND topic NOT IN ('TECH','MARKETS')
+            AND (SELECT COUNT(*) FROM posts AS newer WHERE newer.sourceId = posts.sourceId AND newer.publishedAt > posts.publishedAt) >= :each""",
+    )
+    suspend fun keepLatest(each: Int)
 }
 
 @Database(entities = [Source::class, Post::class, Seen::class], version = 2, exportSchema = false)

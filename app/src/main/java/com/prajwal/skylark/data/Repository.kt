@@ -38,15 +38,19 @@ class Repository(private val db: Db, private val net: Net, private val archives:
         Catalog.sources.forEach { db.sources().refreshBuiltIn(it.id, it.name, it.topic, it.kind, it.url, it.official, it.note, it.icon) }
         db.sources().dropRetired(Catalog.sources.map { it.id })
         db.posts().prune(clock() - 7 * DAY)
+        db.posts().keepLatest(40)
     }
 
     suspend fun snapshot() = Snapshot(db.posts().live(), db.sources().all(), db.posts().seenIds().toSet())
 
-    /** Checks everything when asked by hand. By itself, it leaves alone what can't have changed much since last time. */
+    /** Checks everything when asked by hand, news first. By itself, it leaves alone what can't have changed much since last time. */
     suspend fun refresh(byHand: Boolean = true): RefreshResult {
         val now = clock()
-        val targets = db.sources().all().filter { it.enabled && (byHand || it.topic.isNews || now - it.lastOk > 3 * HOUR) }
-        val gate = Semaphore(12)
+        val targets = db.sources().all().filter { s ->
+            val rest = when { s.topic.isNews -> 0; !byHand -> 3 * HOUR; s.topic == Topic.SHORTS -> HOUR / 2; else -> 0 }
+            s.enabled && now - s.lastOk >= rest
+        }.sortedBy { !it.topic.isNews }
+        val gate = Semaphore(20)
         val failed = coroutineScope {
             targets.map { s -> async { gate.withPermit { !fetch(s, ARCHIVE_DRAW) } } }.awaitAll().count { it }
         }
@@ -127,11 +131,11 @@ class Repository(private val db: Db, private val net: Net, private val archives:
         else -> (e.message ?: "something went wrong").replaceFirstChar(Char::lowercase).removeSuffix(".") + "."
     }
 
-    suspend fun setEnabled(sourceId: String, on: Boolean) = db.sources().setEnabled(sourceId, on)
+    suspend fun setEnabled(sourceIds: List<String>, on: Boolean) = db.sources().setEnabled(sourceIds, on)
 
     suspend fun addSource(s: Source): Boolean {
         db.sources().add(listOf(s))
-        db.sources().setEnabled(s.id, true)
+        db.sources().setEnabled(listOf(s.id), true)
         return fetch(s)
     }
 

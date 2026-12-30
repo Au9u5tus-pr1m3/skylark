@@ -22,8 +22,8 @@ class NotModified : IOException()
 
 class Net(base: OkHttpClient = OkHttpClient()) {
     val client: OkHttpClient = base.newBuilder()
-        // YouTube alone is fifty-odd requests, and it answers them side by side.
-        .dispatcher(Dispatcher().apply { maxRequestsPerHost = 12 })
+        // YouTube alone is nearly three hundred requests, and it answers them side by side.
+        .dispatcher(Dispatcher().apply { maxRequestsPerHost = 20 })
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).callTimeout(25, TimeUnit.SECONDS)
         .addInterceptor { c ->
             val r = c.request()

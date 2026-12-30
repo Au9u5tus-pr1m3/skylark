@@ -1,6 +1,6 @@
 # Skylark
 
-A personal Android app that replaces Instagram and YouTube for news, knowledge and inspiration. One post to a screen: tech, AI and markets news, with things to learn, art, live music, adventure and film woven in. News runs out; inspiration carries on.
+A personal Android app that replaces Instagram and YouTube for news, knowledge and inspiration. One post to a screen: tech, AI and markets news, with Shorts, things to learn, art, live music, adventure and film woven in. News runs out; inspiration carries on.
 
 No accounts, no server, no notifications, no running cost. The phone collects everything itself from free, open feeds.
 
@@ -16,23 +16,27 @@ Only install Skylark from this repository's Releases page. The signing key (`app
 
 - Swipe up for the next post. However hard the flick, it moves one post.
 - Videos start by themselves and stop when you move on. They start silently if the phone is on silent or something else is playing.
+- Shorts fill most of the screen and start over when they end.
 - Tap **Read article**, or slide it up, to read on the site itself with ads and trackers blocked. A post's video moves to the top and keeps playing. So does a video in the page itself.
-- The round button beside the bar switches topic, and so does a sideways swipe.
-- To add a source, open Sources and tap **+**. A YouTube channel's name is usually enough; a link to a channel, website or feed always works.
+- The round button beside the bar switches topic, and so does a sideways swipe. On a video, a sideways drag along the bottom edge is for its timeline.
+- To add a source, open Sources and tap **+**. A YouTube channel's name is usually enough; a link to a channel, website or feed always works. A channel's Shorts and its longer videos are followed separately: choose **Shorts** under "Show it under" for the former.
+- The Shorts channels are kept in folders by subject. Switch off a whole subject, or open it and switch off single channels.
 
 ## How the feed works
 
 - News covers the last 48 hours, newest first. Each extra outlet covering a story counts as three hours of freshness, up to twelve.
 - Posts about the same story are grouped, led by the organisation that made the news where there is one.
-- After every two news posts comes something to learn or be inspired by, taking turns between topics and sources.
+- After every news post comes a Short, and after every second one also something from the other topics, taking turns between topics and sources.
+- Shorts go round the subjects, and every channel comes up once before any comes up twice. Science, space, art, AI, game development and engineering have a place in every round; film, music, nature, history and money share two.
+- Shorts whose maker marks them as advertising are left out.
 - Articles about to come up are checked for a YouTube video, so that it can play on the post.
-- A post counts as seen once it has been on screen for most of a second. Seen posts leave the main feed but stay in their topic tab.
+- A post counts as seen once it has been on screen for most of a second. Seen posts leave the main feed but stay in their topic, except Shorts, which move to the very end.
 
 ## Code
 
 | Folder | What it does |
 | --- | --- |
-| `data` | Database, starting sources (`Catalog.kt`), refresh |
+| `data` | Database, starting sources (`Catalog.kt`, `Shorts.kt`), refresh |
 | `feed` | Reading feeds, grouping stories, ordering the feed |
 | `net` | Downloads, museum and concert collections, adding sources |
 | `reader` | Article reader with ad and tracker blocking, and keeping a site's own video in view (`KeepVideo.kt`) |

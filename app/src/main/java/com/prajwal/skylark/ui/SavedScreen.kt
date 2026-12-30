@@ -65,7 +65,7 @@ fun SavedScreen(posts: List<Post>, room: PaddingValues, searches: Int, onOpen: (
     val field = remember { FocusRequester() }
     LaunchedEffect(searches) { if (searches > 0 && posts.isNotEmpty()) { list.animateScrollToItem(0); runCatching { field.requestFocus() } } }
     val words = query.trim().split(' ').filter { it.isNotEmpty() }
-    val found = posts.filter { p -> words.all { w -> listOf(p.title, p.excerpt, p.sourceName, p.topic.label).any { it.contains(w, ignoreCase = true) } } }
+    val found = posts.filter { p -> words.all { w -> listOf(p.title, p.excerpt, p.sourceName, p.topic.label, p.about).any { it.contains(w, ignoreCase = true) } } }
     LazyColumn(
         Modifier.fillMaxSize(), list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = room.calculateTopPadding() + 14.dp, bottom = room.calculateBottomPadding() + 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -85,7 +85,7 @@ fun SavedScreen(posts: List<Post>, room: PaddingValues, searches: Int, onOpen: (
                 }
                 Column(Modifier.weight(1f).padding(start = 14.dp, end = 4.dp)) {
                     Text(p.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    Text("${p.sourceName} · ${p.topic.label}", Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .65f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${p.sourceName} · ${p.about}", Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .65f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Box(Modifier.size(46.dp).press { onRemove(p) }, contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_bookmark_filled), "Remove from saved", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary) }
             }

@@ -10,7 +10,7 @@ private val aside = Regex("""^\W*(sources?|chapters|credits|timestamps|reference
 
 private val asking = """\d% off\b|\bsponsor|\bpromo|\buse (my )?(code|link)\b|\bsubscrib|\bpatreon\b|\bmerch\b|\bkickstarter\b|\bnewsletter\b|\bfollow (us|me)\b|\bjoin (this|our|the) (channel|discord)|""" +
     """\bclick (below|here|this|the)\b|\b(support|help) (me|us|my|our|the channel)\b|\bform of support\b|\bcheck out\b|\bsign up\b|\bpre-?order|\bmy (new )?book\b|^also available\b|\bshare (the|this) video|\bif you (really )?(like|enjoy|feel like)|""" +
-    """\byour questions\b|\bwhat do you want to (know|ask)\b|\blinks? (above|below)\b|\bdescription below\b"""
+    """\byour questions\b|\bwhat do you want to (know|ask)\b|\blinks? (above|below)\b|\bdescription below\b|\bpinned comment\b|\bfull (video|interview|episode)\b"""
 private const val SMALL_PRINT = """\bdisclaimer\b|\b(financial|investment) advi[cs]|\bregistered advis|\bdoes not own\b|\bno warrant|\baffiliates?\b|\bpurchase using\b|\bcost you extra\b|^not (an official|approved)|^my name is\b"""
 private const val CREDITS = """^this video (was|is) (made|filmed|edited|produced|shot)|^(written|edited|produced|directed|narrated|filmed|music|audio|sound|video|animation|footage|editing|thumbnail|research|script|presented|storyboard\w*)\b.{0,30}\b(by|from|on)\b"""
 private val unwanted = Regex("$asking|$SMALL_PRINT|$CREDITS", RegexOption.IGNORE_CASE)

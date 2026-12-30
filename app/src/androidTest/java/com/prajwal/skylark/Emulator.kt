@@ -88,14 +88,19 @@ fun WebView.ask(script: String): JSONObject {
     return runCatching { JSONObject(JSONTokener(answer).nextValue() as String) }.getOrElse { JSONObject().put("answer", answer) }
 }
 
-/** A moving picture drawn as it plays. The emulator crashes when asked to decode a video file, and this needs no decoding. */
-const val MOVING_PICTURE = """function movingPicture(clock) {
-  var c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 640; c.height = 360;
+/**
+ * A moving picture drawn as it plays, upright whenever [tall] says so. The emulator crashes when asked to decode a video
+ * file, and this needs no decoding.
+ */
+const val MOVING_PICTURE = """function movingPicture(clock, tall) {
+  var c = document.createElement('canvas'), g = c.getContext('2d');
   function draw() {
-    var t = clock(), x = 320 + 300 * Math.cos(t / 3), f = g.createLinearGradient(x, 0, 640 - x, 360);
+    var up = tall && tall(), w = up ? 360 : 640, h = up ? 640 : 360;
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    var t = clock(), x = w / 2 + (w / 2 - 20) * Math.cos(t / 3), f = g.createLinearGradient(x, 0, w - x, h);
     [['0', '#1c3a5e'], ['.45', '#f2a65a'], ['.6', '#4a2c6e'], ['1', '#2f8f83']].forEach(function (s) { f.addColorStop(s[0], s[1]); });
-    g.fillStyle = f; g.fillRect(0, 0, 640, 360); g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 3; g.strokeRect(14, 14, 612, 332);
-    g.fillStyle = '#fff'; g.font = '32px sans-serif'; g.textAlign = 'center'; g.fillText('STAND-IN VIDEO  ' + t.toFixed(1) + ' s', 320, 190);
+    g.fillStyle = f; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 3; g.strokeRect(14, 14, w - 28, h - 28);
+    g.fillStyle = '#fff'; g.font = (up ? 26 : 32) + 'px sans-serif'; g.textAlign = 'center'; g.fillText('STAND-IN VIDEO  ' + t.toFixed(1) + ' s', w / 2, h / 2 + 10);
   }
   draw(); setInterval(draw, 120);
   return c.captureStream(8);
@@ -111,13 +116,15 @@ fun useStandInVideo() {
         window.YT = { Player: function (id, o) {
           var me = this, v = document.createElement('video'), vid = o.videoId, played = 0, since = 0;
           me.at = function () { return played + (since ? (performance.now() - since) / 1000 : 0); };
-          v.srcObject = movingPicture(me.at); v.playsInline = true; v.id = 'player'; v.style.cssText = 'display:block;width:' + o.width + ';height:' + o.height + ';object-fit:contain;background:#000';
+          v.srcObject = movingPicture(me.at, function () { return innerHeight > innerWidth; }); v.playsInline = true; v.id = 'player'; v.style.cssText = 'display:block;width:' + o.width + ';height:' + o.height + ';object-fit:contain;background:#000';
           document.getElementById(id).replaceWith(v);
           function say(n) { o.events.onStateChange({ data: n }); }
           function hold() { if (since) played = me.at(); since = 0; }
           v.onplaying = function () { if (!since) since = performance.now(); say(1); }; v.onpause = function () { hold(); say(2); };
           me.getVideoData = function () { return { video_id: vid }; };
           me.loadVideoById = function (n) { vid = n; played = 0; since = since ? performance.now() : 0; say(-1); if (v.paused) v.play(); else say(1); };
+          me.seekTo = function (n) { played = n; since = since ? performance.now() : 0; };
+          me.end = function () { v.pause(); say(0); };
           me.stopVideo = function () { v.pause(); played = 0; say(5); };
           me.playVideo = function () { v.play(); }; me.pauseVideo = function () { v.pause(); };
           me.mute = function () { v.muted = true; }; me.unMute = function () { v.muted = false; };
@@ -127,7 +134,7 @@ fun useStandInVideo() {
         } };
         onYouTubeIframeAPIReady();
         </script>"""
-    VideoStage.page = { id, quiet -> playerPage(id, quiet).replace(Regex("""<script src="https://www.youtube.com/iframe_api".*?</script>"""), Regex.escapeReplacement(script)) }
+    VideoStage.page = { id, quiet, again -> playerPage(id, quiet, again).replace(Regex("""<script src="https://www.youtube.com/iframe_api".*?</script>"""), Regex.escapeReplacement(script)) }
 }
 
 private const val VIDEO = """(function () { var v = document.querySelector('video'), r = v && v.getBoundingClientRect();

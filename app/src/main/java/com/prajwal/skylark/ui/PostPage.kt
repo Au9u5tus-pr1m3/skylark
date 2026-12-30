@@ -59,6 +59,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -73,6 +74,7 @@ import com.prajwal.skylark.data.Catalog
 import com.prajwal.skylark.data.Post
 import com.prajwal.skylark.data.Story
 import com.prajwal.skylark.data.Topic
+import com.prajwal.skylark.feed.FeedParser
 import com.prajwal.skylark.media.NowPlaying
 import com.prajwal.skylark.media.Problem
 import com.prajwal.skylark.media.VideoStage
@@ -109,6 +111,12 @@ val LocalIcons = staticCompositionLocalOf<Map<String, String>> { emptyMap() }
 
 val Post.isArtwork get() = sourceId in Catalog.collections
 
+/** Where a post's video can be seen on YouTube itself. */
+fun Post.onYouTube(video: String) = if (isShort) url else "https://www.youtube.com/watch?v=$video"
+
+/** Hiding a channel's Shorts leaves its longer videos alone, and the other way round, so say which is meant. */
+val Post.maker get() = if (isShort) "$sourceName’s Shorts" else sourceName
+
 fun ago(then: Long, now: Long = System.currentTimeMillis()): String {
     val m = (now - then) / 60_000
     return when {
@@ -138,7 +146,41 @@ private enum class Look { VIDEO, CONCERT, PICTURE, WORDS }
 
 /** One post, filling the screen. */
 @Composable
-fun PostPage(story: Story, reel: Reel, modifier: Modifier = Modifier) {
+fun PostPage(story: Story, reel: Reel, modifier: Modifier = Modifier) =
+    if (story.lead.isShort && story.lead.videoId != null) Upright(story.lead, story.lead.videoId, reel, modifier) else Usual(story, reel, modifier)
+
+/**
+ * A Short: the video as tall as it can be, then where it's from, what it's called, and as much of its description as
+ * fits. The words always get the same room, so the video is the same size from one Short to the next.
+ */
+@Composable
+private fun Upright(post: Post, video: String, reel: Reel, modifier: Modifier) {
+    var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    Box(modifier.fillMaxSize().onPlaced { page = it }) {
+        Haze(post.image, post.topic)
+        Column(Modifier.fillMaxSize().padding(top = reel.room.calculateTopPadding() - 8.dp, bottom = reel.room.calculateBottomPadding() - 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { VideoSlot(post, video, reel.stage) { page } }
+            Row(
+                Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 9.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically,
+            ) {
+                Origin(post, Modifier.weight(1f))
+                Buttons(post, true, reel, 42.dp)
+            }
+            Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp).height(with(LocalDensity.current) { 24.sp.toDp() * 2 + 19.sp.toDp() + 3.dp })) {
+                Text(
+                    post.title, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 20.sp, lineHeight = 24.sp), color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                if (post.excerpt.isNotEmpty()) Text(
+                    post.excerpt, Modifier.weight(1f, fill = false).padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 19.sp),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = .78f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Usual(story: Story, reel: Reel, modifier: Modifier) {
     val post = story.lead
     val video = reel.videoIn(post)
     var pictureFailed by remember(post.id) { mutableStateOf(false) }
@@ -150,10 +192,10 @@ fun PostPage(story: Story, reel: Reel, modifier: Modifier = Modifier) {
         else -> Look.WORDS
     }
     var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val tall = with(androidx.compose.ui.platform.LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val tall = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
 
     Box(modifier.fillMaxSize().onPlaced { page = it }) {
-        Haze(picture ?: video?.let { com.prajwal.skylark.feed.FeedParser.thumbnail(it) }, post.topic)
+        Haze(picture ?: video?.let(FeedParser::thumbnail), post.topic)
         Column(Modifier.fillMaxSize().padding(reel.room), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 when (look) {
@@ -188,7 +230,7 @@ fun PostPage(story: Story, reel: Reel, modifier: Modifier = Modifier) {
                     if (story.outlets.size > 1) AlsoIn(story, reel.actions)
                     if (post.hasArticle) ReadHandle(post, reel)
                 }
-                Rail(post, video != null, reel)
+                Column(verticalArrangement = Arrangement.spacedBy(11.dp), horizontalAlignment = Alignment.CenterHorizontally) { Buttons(post, video != null, reel) }
             }
         }
     }
@@ -201,11 +243,11 @@ private fun Modifier.opens(post: Post, reel: Reel): Modifier =
 
 /** Where it's from. */
 @Composable
-private fun Origin(post: Post) = Row(verticalAlignment = Alignment.CenterVertically) {
+private fun Origin(post: Post, modifier: Modifier = Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
     SourceIcon(post.sourceId, post.sourceName, post.topic, 38.dp)
     Column(Modifier.padding(start = 11.dp)) {
         Text(post.sourceName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(listOfNotNull(post.topic.label, post.whenLine()).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .66f))
+        Text(listOfNotNull(post.about, post.whenLine()).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .66f), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -250,20 +292,30 @@ private fun Modifier.videoShape() = layout { child, limits ->
     layout(w, h) { placed.place(0, 0) }
 }
 
+/** Upright, as large as fits. Where that leaves only slivers at the sides, it goes all the way across. */
+private fun Modifier.uprightShape() = layout { child, limits ->
+    val fit = (limits.maxHeight * 9 / 16).coerceAtLeast(200.dp.roundToPx()).coerceAtMost(limits.maxWidth)
+    val w = if (fit > limits.maxWidth * .965f) limits.maxWidth else fit
+    val h = minOf(limits.maxHeight, w * 16 / 9)
+    val placed = child.measure(Constraints.fixed(w, h))
+    layout(w, h) { placed.place(0, 0) }
+}
+
 /** Holds the video's place on the post. The player itself sits above the feed and lines itself up with this. */
 @Composable
 private fun BoxScope.VideoSlot(post: Post, video: String, stage: VideoStage, page: () -> LayoutCoordinates?) {
     val mine = stage.postId == post.id
     var place by remember { mutableStateOf(Rect.Zero) }
     LaunchedEffect(mine, place) { if (mine) stage.slot = place }
-    // The sharp thumbnail exists for most videos; the small one exists for all of them.
-    var sharp by remember(video) { mutableStateOf(true) }
+    // The first choice of thumbnail exists for most videos, the second for all of them.
+    var best by remember(video) { mutableStateOf(true) }
+    val still = if (post.isShort) (if (best) FeedParser.uprightThumbnail(video) else "https://i.ytimg.com/vi/$video/hq720.jpg") else if (best) "https://i.ytimg.com/vi/$video/maxresdefault.jpg" else FeedParser.thumbnail(video)
     Box(
-        Modifier.videoShape().onGloballyPositioned { me -> page()?.takeIf { it.isAttached }?.let { place = it.localBoundingBoxOf(me, clipBounds = false) } }
-            .clickable(remember { MutableInteractionSource() }, null, enabled = !mine, onClickLabel = "Play video", role = Role.Button) { stage.play(post.id, video) },
+        (if (post.isShort) Modifier.uprightShape() else Modifier.videoShape()).onGloballyPositioned { me -> page()?.takeIf { it.isAttached }?.let { place = it.localBoundingBoxOf(me, clipBounds = false) } }
+            .clickable(remember { MutableInteractionSource() }, null, enabled = !mine, onClickLabel = "Play video", role = Role.Button) { stage.play(post.id, video, post.isShort) },
         contentAlignment = Alignment.Center,
     ) {
-        AsyncImage("https://i.ytimg.com/vi/$video/${if (sharp) "maxresdefault" else "hqdefault"}.jpg", null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { sharp = false })
+        AsyncImage(still, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { best = false })
         val problem = stage.problem.takeIf { mine }
         when {
             problem != null -> Trouble(problem, stage) { stage.retry() }
@@ -371,26 +423,29 @@ private fun ReadHandle(post: Post, reel: Reel) {
 
 private val commentCount = Regex("""and ([\d,]+) comments? on Hacker News""")
 
+/** What can be done with a post, to be set out in a column or a row. */
 @Composable
-private fun Rail(post: Post, hasVideo: Boolean, reel: Reel) = Column(verticalArrangement = Arrangement.spacedBy(11.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+private fun Buttons(post: Post, hasVideo: Boolean, reel: Reel, size: Dp = 48.dp) {
     val actions = reel.actions
-    if (hasVideo && reel.stage.postId == post.id && reel.stage.problem == null)
-        FrostButton(if (reel.stage.muted) R.drawable.ic_sound_off else R.drawable.ic_sound_on, if (reel.stage.muted) "Turn sound on" else "Turn sound off") { reel.stage.toggleSound() }
+    val playing = reel.stage.postId == post.id
+    // Among Shorts it is always there, so that the rest of the row stays put when one starts.
+    if (hasVideo && (playing || post.isShort) && !(playing && reel.stage.problem != null))
+        FrostButton(if (reel.stage.muted) R.drawable.ic_sound_off else R.drawable.ic_sound_on, if (reel.stage.muted) "Turn sound on" else "Turn sound off", size = size) { reel.stage.toggleSound() }
     val saved = post.id in reel.saved
-    FrostButton(if (saved) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark, if (saved) "Remove from saved" else "Save", tint = if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) { actions.save(post) }
-    FrostButton(R.drawable.ic_share, "Share") { actions.share(post) }
+    FrostButton(if (saved) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark, if (saved) "Remove from saved" else "Save", size = size, tint = if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) { actions.save(post) }
+    FrostButton(R.drawable.ic_share, "Share", size = size) { actions.share(post) }
     if (post.commentsUrl != null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
         FrostButton(R.drawable.ic_comment, "Read the Hacker News discussion") { actions.comments(post) }
         commentCount.find(post.excerpt)?.let { Text(it.groupValues[1], Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .8f)) }
     }
     Box {
         var open by remember { mutableStateOf(false) }
-        FrostButton(R.drawable.ic_more, "More options for this post") { open = true }
+        FrostButton(R.drawable.ic_more, "More options for this post", size = size) { open = true }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(22.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
             val ink = MaterialTheme.colorScheme.onSurface
-            if (hasVideo) DropdownMenuItem({ Text("Open in YouTube") }, { open = false; actions.outside("https://www.youtube.com/watch?v=" + reel.videoIn(post)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_outside), null, tint = ink) })
+            if (hasVideo) DropdownMenuItem({ Text("Open in YouTube") }, { open = false; actions.outside(post.onYouTube(reel.videoIn(post)!!)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_outside), null, tint = ink) })
             else DropdownMenuItem({ Text("Open in browser") }, { open = false; actions.outside(post.url) }, leadingIcon = { Icon(painterResource(R.drawable.ic_outside), null, tint = ink) })
-            DropdownMenuItem({ Text("Hide ${post.sourceName}") }, { open = false; actions.hide(post) }, leadingIcon = { Icon(painterResource(R.drawable.ic_hide), null, tint = ink) })
+            DropdownMenuItem({ Text("Hide ${post.maker}") }, { open = false; actions.hide(post) }, leadingIcon = { Icon(painterResource(R.drawable.ic_hide), null, tint = ink) })
         }
     }
 }

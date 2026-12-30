@@ -61,6 +61,7 @@ internal val LocalDark = staticCompositionLocalOf { false }
 
 val Topic.tint: Color
     @Composable get() = when (this) {
+        Topic.SHORTS -> if (LocalDark.current) Color(0xFFF59C8C) else Color(0xFFB23A28)
         Topic.TECH -> if (LocalDark.current) Color(0xFF8DB4F5) else Color(0xFF2559B0)
         Topic.MARKETS -> if (LocalDark.current) Color(0xFF7CCBA4) else Color(0xFF1B6E4C)
         Topic.LEARN -> if (LocalDark.current) Color(0xFFE3D27A) else Color(0xFF6B5A08)

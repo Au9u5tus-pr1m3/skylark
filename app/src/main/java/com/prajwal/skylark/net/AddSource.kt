@@ -2,6 +2,7 @@ package com.prajwal.skylark.net
 
 import com.prajwal.skylark.data.Catalog
 import com.prajwal.skylark.data.Kind
+import com.prajwal.skylark.data.Shorts
 import com.prajwal.skylark.data.Source
 import com.prajwal.skylark.data.Topic
 import com.prajwal.skylark.feed.FeedParser
@@ -11,7 +12,8 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.UnknownHostException
 
-class Candidate(val source: Source, val latest: List<String>)
+/** @param shorts the same channel's Shorts, where it makes any. */
+class Candidate(val source: Source, val latest: List<String>, val shorts: Candidate? = null)
 
 /** Turns whatever was typed or pasted into a source: a YouTube channel by name or link, a website, or a feed address. */
 class AddSource(private val net: Net) {
@@ -32,6 +34,8 @@ class AddSource(private val net: Net) {
     private suspend fun byName(name: String): Candidate {
         fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 2 && it != "the" }.toSet()
         fun run(s: String) = s.lowercase().filter { it.isLetterOrDigit() }.removePrefix("the")
+        // The channels Skylark already knows go by names that aren't always their addresses: Hank Green is youtube.com/@hankschannel.
+        Catalog.sources.firstOrNull { it.kind == Kind.YOUTUBE && run(it.name) == run(name) }?.let { return youtube("https://www.youtube.com/channel/" + it.id.drop(3)) }
         val typed = words(name)
         val handle = name.filter { it.isLetterOrDigit() || it in "._-" }
         var near: Candidate? = null
@@ -52,12 +56,17 @@ class AddSource(private val net: Net) {
         val id = direct ?: Regex("""externalId(?:"|\\x22):\s*(?:"|\\x22)(UC[A-Za-z0-9_-]{22})""")
             .find(page)?.groupValues?.get(1)
             ?: throw IOException("Couldn’t find a channel there. Open the channel’s own page on YouTube and copy that link.")
-        // The plain channel feed carries the channel's name; the Shorts-free one is titled only "Videos".
+        // The plain channel feed carries the channel's name. The ones for longer videos and for Shorts are titled only "Videos" and "Short videos".
         val named = FeedParser.parse(draft("yt-$id", Kind.YOUTUBE, url), net.get("https://www.youtube.com/feeds/videos.xml?channel_id=$id").body, System.currentTimeMillis())
-        return Candidate(draft("yt-$id", Kind.YOUTUBE, Catalog.youtubeFeed(id)).copy(
-            name = named.title.ifEmpty { "YouTube channel" },
-            icon = Regex("""property="og:image" content="(https://yt3\.[^"=]+)""").find(page)?.groupValues?.get(1)?.let { "$it=s176-c-k-c0x00ffffff-no-rj" },
-        ), named.posts.take(3).map { it.title })
+        val name = named.title.ifEmpty { "YouTube channel" }
+        val icon = Regex("""property="og:image" content="(https://yt3\.[^"=]+)""").find(page)?.groupValues?.get(1)?.let { "$it=s176-c-k-c0x00ffffff-no-rj" }
+        // YouTube has no such feed for a channel that makes only one of the two.
+        suspend fun check(s: Source) = try {
+            FeedParser.parse(s, net.get(s.url).body, System.currentTimeMillis()).posts.takeIf { it.isNotEmpty() }?.let { ps -> Candidate(s, ps.take(3).map { it.title }) }
+        } catch (e: IOException) { null }
+        val shorts = check(Shorts.source(id, name, icon, builtIn = false))
+        val longer = check(draft("yt-$id", Kind.YOUTUBE, Catalog.youtubeFeed(id)).copy(name = name, icon = icon))
+        return longer?.let { Candidate(it.source, it.latest, shorts) } ?: shorts ?: throw IOException("$name hasn’t posted any videos.")
     }
 
     private suspend fun website(url: String): Candidate {

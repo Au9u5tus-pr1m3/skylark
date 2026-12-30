@@ -13,9 +13,9 @@ adb shell 'echo "_ --disable-gpu-rasterization --disable-accelerated-2d-canvas" 
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb logcat -c
-T=1400 adb logcat -v time "*:W" > shots/log.txt &
+T=1900 adb logcat -v time "*:W" > shots/log.txt &
 (while sleep 4; do adb pull /sdcard/Android/data/com.prajwal.skylark/files/shots/. shots/ > /dev/null 2>&1; done) & copying=$!
-T=1150 adb shell am instrument -w com.prajwal.skylark.test/androidx.test.runner.AndroidJUnitRunner | tee shots/result.txt
+T=1650 adb shell am instrument -w com.prajwal.skylark.test/androidx.test.runner.AndroidJUnitRunner | tee shots/result.txt
 sleep 5; kill $copying
 adb pull /sdcard/Android/data/com.prajwal.skylark/files/shots/. shots/
 cat shots/notes.txt
@@ -36,10 +36,12 @@ sleep 40; tap 'text="Close app"'; sleep 2; picture 30-release
 adb shell input swipe 300 1130 320 460 400; sleep 6; picture 31-release-next
 tap 'Topics. Showing'; sleep 2; picture 32-release-topics
 tap 'text="Learn"'; sleep 14; picture 33-release-youtube
+tap 'Topics. Showing'; sleep 2; tap 'text="Shorts"'; sleep 14; picture 34-release-short
+adb shell input swipe 300 900 320 260 250; sleep 7; picture 35-release-short-next
 # Close and reopen: the posts just looked at should be gone from the top.
 adb shell am force-stop com.prajwal.skylark
 adb shell am start -W -n com.prajwal.skylark/.MainActivity
-sleep 30; picture 34-reopened
+sleep 30; picture 36-reopened
 adb shell pidof com.prajwal.skylark || exit 1
 ! grep "ANR in com.prajwal" shots/log.txt shots/release-log.txt || exit 1
 ! grep -q "FATAL EXCEPTION" shots/release-log.txt || exit 1

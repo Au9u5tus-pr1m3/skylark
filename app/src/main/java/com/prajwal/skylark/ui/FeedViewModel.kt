@@ -12,6 +12,8 @@ import com.prajwal.skylark.data.Source
 import com.prajwal.skylark.data.Topic
 import com.prajwal.skylark.feed.FeedBuilder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,8 +52,11 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     val savedIds = repo.saved.map { ps -> ps.map { it.id }.toSet() }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
     val player = skylark.concertPlayer
 
-    /** What had been seen when this feed was put together. Posts read since then stay put until the next one. */
-    private var seenBefore: Set<String> = emptySet()
+    /** How far down each feed its reader has been. */
+    private val reached = HashMap<Topic?, Int>()
+
+    /** The feeds as they were before the last source was hidden, for changing one's mind. */
+    private var beforeHiding: Map<Topic?, List<FeedItem>>? = null
     private var lastRefresh = 0L
     private var loadingMore = false
 
@@ -87,31 +92,41 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         val current = _state.value.feeds?.get(null).orEmpty()
         if (asked || current.none { it.isNews }) return show(snap)
         val known = current.filterIsInstance<FeedItem.Entry>().flatMap { e -> e.story.all.map { it.id } }.toSet()
-        val fresh = withContext(Dispatchers.Default) { FeedBuilder.home(snap.posts, snap.sources, snap.seen, lastRefresh, seed) }
-            .count { it.isNews && (it as FeedItem.Entry).story.all.none { p -> p.id in known } }
-        // Home's news stays as it is until asked, but nothing else should wait: a first refresh cut short
-        // would otherwise leave topic tabs empty.
-        val feeds = build(snap) + (null to FeedBuilder.extend(current, null, snap.posts, snap.seen, seed))
-        _state.update { it.copy(feeds = feeds, waiting = fresh) }
+        val made = build(snap)
+        val fresh = made.getValue(null).count { it.isNews && (it as FeedItem.Entry).story.all.none { p -> p.id in known } }
+        // New stories wait until they are asked for, so Home is mixed again from the ones it had. Nothing else has to wait.
+        val home = build(Snapshot(snap.posts.filter { !it.topic.isNews || it.id in known }, snap.sources, snap.seen), listOf(null))
+        carryOn(made + home)
+        _state.update { it.copy(waiting = fresh) }
     }
 
     private suspend fun show(snap: Snapshot) {
-        seenBefore = snap.seen
         val feeds = build(snap)
+        reached.clear()
+        beforeHiding = null
         _state.update { it.copy(feeds = feeds, waiting = 0, edition = it.edition + 1) }
     }
 
-    private suspend fun build(snap: Snapshot): Map<Topic?, List<FeedItem>> = withContext(Dispatchers.Default) {
+    private suspend fun build(snap: Snapshot, which: List<Topic?> = listOf(null) + Topic.entries): Map<Topic?, List<FeedItem>> = withContext(Dispatchers.Default) {
         val now = System.currentTimeMillis()
-        buildMap {
-            put(null, FeedBuilder.home(snap.posts, snap.sources, seenBefore, now, seed))
-            Topic.entries.forEach { put(it, FeedBuilder.topic(it, snap.posts, snap.sources, now)) }
+        which.associateWith { t ->
+            if (t == null) FeedBuilder.home(snap.posts, snap.sources, snap.seen, now, seed)
+            else FeedBuilder.topic(t, snap.posts, snap.sources, snap.seen, now, seed)
         }
     }
 
+    /** Puts newly made feeds in behind what has been shown of the present ones. News in a topic goes strictly by time, so there it goes where it belongs. */
+    private fun carryOn(made: Map<Topic?, List<FeedItem>>) {
+        beforeHiding = null
+        _state.update { s -> s.copy(feeds = made.mapValues { (t, new) -> if (t?.isNews == true) new else FeedBuilder.carryOn(s.feeds?.get(t).orEmpty(), shown(t), new) }) }
+    }
+
+    /** How many of a feed's posts are not to be moved: those up to the furthest one looked at, the one on screen, which may not count as seen yet, and the next, which is already drawn. */
+    private fun shown(feed: Topic?) = reached[feed]?.let { it + 3 } ?: 2
+
     /** Called near the end of a feed. Only the open collections have more to give. */
     fun loadMore(tab: Topic?) {
-        if (loadingMore || tab?.isNews == true || tab == Topic.ADVENTURE || tab == Topic.FILM || tab == Topic.LEARN) return
+        if (loadingMore || tab != null && tab != Topic.ART && tab != Topic.MUSIC) return
         loadingMore = true
         viewModelScope.launch {
             try {
@@ -119,7 +134,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                 val snap = repo.snapshot()
                 _state.update { s ->
                     val shown = s.feeds?.get(tab) ?: return@update s
-                    s.copy(feeds = s.feeds + (tab to FeedBuilder.extend(shown, tab, snap.posts, seenBefore, seed)))
+                    s.copy(feeds = s.feeds + (tab to FeedBuilder.extend(shown, tab, snap.posts, snap.seen, seed)))
                 }
             } finally { loadingMore = false }
         }
@@ -131,28 +146,46 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     fun post(id: String): Post? = _state.value.feeds?.values?.firstNotNullOfOrNull { f -> f.firstNotNullOfOrNull { (it as? FeedItem.Entry)?.story?.all?.find { p -> p.id == id } } }
 
-    fun seen(items: List<FeedItem>) {
-        val ids = items.filterIsInstance<FeedItem.Entry>().flatMap { e -> e.story.all.map { it.id } }
-        if (ids.isNotEmpty()) viewModelScope.launch { repo.markSeen(ids) }
+    /** @param feed where it was seen. */
+    fun seen(feed: Topic?, items: List<FeedItem>) {
+        val ids = items.filterIsInstance<FeedItem.Entry>().flatMap { e -> e.story.all.map { it.id } }.toSet()
+        val last = items.lastOrNull()?.let { _state.value.feeds?.get(feed)?.indexOfFirst { p -> p.key == it.key } } ?: -1
+        reached[feed] = maxOf(reached[feed] ?: 0, last)
+        if (ids.isEmpty()) return
+        // What was seen in a topic doesn't come round again in Home, nor a Short from Home among the Shorts.
+        val other = if (feed == null) Topic.SHORTS else null
+        _state.update { s ->
+            val there = s.feeds?.get(other) ?: return@update s
+            val left = FeedBuilder.without(there, reached[other]?.let { it + 1 } ?: 0, ids)
+            if (left.size == there.size) s else s.copy(feeds = s.feeds + (other to left))
+        }
+        viewModelScope.launch { repo.markSeen(ids) }
     }
 
     fun toggleSaved(post: Post) { viewModelScope.launch { repo.setSaved(post, post.id !in savedIds.value) } }
 
     /** Takes a source out of the feeds on screen without disturbing anything else in them. */
     fun hideSource(id: String) {
+        beforeHiding = _state.value.feeds
         _state.update { s -> s.copy(feeds = s.feeds?.mapValues { (_, f) -> f.filterNot { it is FeedItem.Entry && it.story.lead.sourceId == id } }) }
-        viewModelScope.launch { repo.setEnabled(id, false) }
+        viewModelScope.launch { repo.setEnabled(listOf(id), false) }
     }
 
-    fun setEnabled(source: Source, on: Boolean) {
+    fun unhide(id: String) {
         viewModelScope.launch {
-            repo.setEnabled(source.id, on)
-            if (on) repo.fetch(source)
-            reshuffle()
+            repo.setEnabled(listOf(id), true)
+            beforeHiding?.let { was -> _state.update { it.copy(feeds = was) } } ?: reshuffle()
+            beforeHiding = null
         }
     }
 
-    fun unhide(id: String) { viewModelScope.launch { repo.setEnabled(id, true); reshuffle() } }
+    fun setEnabled(sources: List<Source>, on: Boolean) {
+        viewModelScope.launch {
+            repo.setEnabled(sources.map { it.id }, on)
+            if (on) sources.map { async { repo.fetch(it) } }.awaitAll()
+            reshuffle()
+        }
+    }
 
     fun remove(source: Source) { viewModelScope.launch { repo.removeSource(source); reshuffle() } }
 
@@ -160,9 +193,12 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     fun add(source: Source) { viewModelScope.launch { repo.addSource(source); reshuffle() } }
 
+    /** After sources have changed. */
     private suspend fun reshuffle() {
-        val feeds = build(repo.snapshot())
-        _state.update { it.copy(feeds = feeds) }
+        val snap = repo.snapshot()
+        val on = snap.sources.filter { it.enabled }.map { it.id }.toSet()
+        _state.update { s -> s.copy(feeds = s.feeds?.mapValues { (_, f) -> f.filter { it !is FeedItem.Entry || it.story.lead.sourceId in on } }) }
+        carryOn(build(snap))
     }
 
     private companion object { const val STALE = 20 * 60_000L }

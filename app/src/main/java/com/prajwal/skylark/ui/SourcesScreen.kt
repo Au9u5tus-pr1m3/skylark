@@ -1,6 +1,9 @@
 package com.prajwal.skylark.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,8 +47,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -53,7 +58,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.prajwal.skylark.R
 import com.prajwal.skylark.data.Kind
+import com.prajwal.skylark.data.Shorts
 import com.prajwal.skylark.data.Source
+import com.prajwal.skylark.data.Subject
 import com.prajwal.skylark.data.Topic
 import com.prajwal.skylark.net.Candidate
 import kotlinx.coroutines.launch
@@ -63,9 +70,10 @@ import java.net.UnknownHostException
 @Composable
 fun SourcesScreen(
     sources: List<Source>, room: PaddingValues, adding: Boolean, onAdding: (Boolean) -> Unit,
-    onToggle: (Source, Boolean) -> Unit, onRemove: (Source) -> Unit, onFind: suspend (String) -> Candidate, onAdd: (Source) -> Unit,
+    onToggle: (List<Source>, Boolean) -> Unit, onRemove: (Source) -> Unit, onFind: suspend (String) -> Candidate, onAdd: (Source) -> Unit,
 ) = Box(Modifier.fillMaxSize()) {
     Dawn()
+    var open by rememberSaveable { mutableStateOf(emptyList<String>()) }
     LazyColumn(
         Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = room.calculateTopPadding() + 14.dp, bottom = room.calculateBottomPadding() + 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -84,12 +92,14 @@ fun SourcesScreen(
                     Text(topic.label, Modifier.padding(start = 9.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
-            itemsIndexed(mine, key = { _, s -> s.id }) { i, s ->
-                val top = if (i == 0) 24.dp else 0.dp
-                val bottom = if (i == mine.lastIndex) 24.dp else 0.dp
-                Column(Modifier.widthIn(max = 680.dp).clip(RoundedCornerShape(top, top, bottom, bottom)).background(card())) {
-                    SourceRow(s, onToggle, onRemove)
-                    if (i != mine.lastIndex) HorizontalDivider(Modifier.padding(start = 62.dp), .7.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .10f))
+            if (topic != Topic.SHORTS) itemsIndexed(mine, key = { _, s -> s.id }) { i, s -> Slice(i == 0, i == mine.lastIndex) { SourceRow(s, onToggle, onRemove) } }
+            else {
+                // Hundreds of channels, so they are kept in a folder for each subject.
+                val folders = mine.groupBy { Shorts.subjectOf(it.id) }.toSortedMap().toList()
+                folders.forEachIndexed { i, (subject, channels) ->
+                    val opened = subject.name in open
+                    item(subject.name) { Slice(i == 0, i == folders.lastIndex && !opened) { Folder(subject, channels, opened, { open = if (opened) open - subject.name else open + subject.name }) { onToggle(channels, it) } } }
+                    if (opened) itemsIndexed(channels, key = { _, s -> s.id }) { n, s -> Slice(false, i == folders.lastIndex && n == channels.lastIndex) { SourceRow(s, onToggle, onRemove, inFolder = true) } }
                 }
             }
         }
@@ -97,15 +107,49 @@ fun SourcesScreen(
     if (adding) AddSheet(sources.map { it.id }.toSet(), onFind, onAdd) { onAdding(false) }
 }
 
+/** One row of a card that is too long to be drawn in one piece. */
 @Composable
-private fun SourceRow(s: Source, onToggle: (Source, Boolean) -> Unit, onRemove: (Source) -> Unit) = Row(
-    Modifier.fillMaxWidth().toggleable(s.enabled, role = Role.Switch) { onToggle(s, it) }.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
+private fun Slice(first: Boolean, last: Boolean, row: @Composable () -> Unit) {
+    val top = if (first) 24.dp else 0.dp
+    val bottom = if (last) 24.dp else 0.dp
+    Column(Modifier.widthIn(max = 680.dp).clip(RoundedCornerShape(top, top, bottom, bottom)).background(card())) {
+        row()
+        if (!last) HorizontalDivider(Modifier.padding(start = 62.dp), .7.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .10f))
+    }
+}
+
+/** A subject's channels, put away. The switch is for all of them at once. */
+@Composable
+private fun Folder(subject: Subject, channels: List<Source>, opened: Boolean, onOpen: () -> Unit, onToggle: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClickLabel = if (opened) "Hide channels" else "Show channels", onClick = onOpen).padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
-    SourceIcon(s.id, s.name, s.topic, 36.dp)
+    val on = channels.count { it.enabled }
+    Column(
+        Modifier.size(36.dp).clip(RoundedCornerShape(9.7.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .10f)).padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) { channels.take(4).chunked(2).forEach { two -> Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) { two.forEach { SourceIcon(it.id, it.name, it.topic, 13.dp) } } } }
+    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(subject.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            val turn by animateFloatAsState(if (opened) 0f else 180f, label = "chevron")
+            Icon(painterResource(R.drawable.ic_chevron_up), null, Modifier.padding(start = 5.dp).size(17.dp).rotate(turn), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f))
+        }
+        Text(
+            when (on) { channels.size -> if (on == 1) "1 channel" else "$on channels"; 0 -> "Off"; else -> "$on of ${channels.size} channels on" },
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .62f),
+        )
+    }
+    Box(Modifier.toggleable(on > 0, remember { MutableInteractionSource() }, null, role = Role.Switch, onValueChange = onToggle).padding(vertical = 6.dp).semantics { contentDescription = "All ${subject.label} Shorts" }) { Toggle(on > 0) }
+}
+
+@Composable
+private fun SourceRow(s: Source, onToggle: (List<Source>, Boolean) -> Unit, onRemove: (Source) -> Unit, inFolder: Boolean = false) = Row(
+    Modifier.fillMaxWidth().toggleable(s.enabled, role = Role.Switch) { onToggle(listOf(s), it) }.padding(start = if (inFolder) 62.dp else 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    SourceIcon(s.id, s.name, s.topic, if (inFolder) 30.dp else 36.dp)
     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
         Text(s.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         val problem = s.lastError?.takeIf { s.enabled }
-        val line = problem?.let { "Last update failed: $it" } ?: s.note ?: when { s.official -> "Official"; s.kind == Kind.YOUTUBE -> "YouTube"; else -> null }
+        val line = problem?.let { "Last update failed: $it" } ?: s.note ?: when { s.official -> "Official"; inFolder -> null; s.kind == Kind.YOUTUBE -> "YouTube"; else -> null }
         if (line != null) Text(line, style = MaterialTheme.typography.bodySmall, color = if (problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = .62f))
     }
     if (!s.builtIn) Box(Modifier.padding(end = 6.dp).size(44.dp).press { onRemove(s) }, contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_delete), "Delete ${s.name}", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = .7f)) }
@@ -125,7 +169,10 @@ private fun AddSheet(have: Set<String>, onFind: suspend (String) -> Candidate, o
         if (busy || link.isBlank()) return
         busy = true; error = null; found = null
         scope.launch {
-            runCatching { onFind(link) }.onSuccess { found = it }.onFailure {
+            runCatching { onFind(link) }.onSuccess {
+                found = it
+                if (topic == Topic.SHORTS && it.shorts == null) topic = Topic.LEARN
+            }.onFailure {
                 error = if (it is UnknownHostException) "Couldn’t reach that site. Check the link and your connection." else it.message
             }
             busy = false
@@ -148,13 +195,21 @@ private fun AddSheet(have: Set<String>, onFind: suspend (String) -> Candidate, o
                     CompositionLocalProvider(LocalIcons provides mapOf(c.source.id to c.source.icon.orEmpty())) { SourceIcon(c.source.id, c.source.name, topic, 44.dp) }
                     Text(c.source.name, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
                 }
+                // A channel's Shorts are followed separately from its longer videos.
+                val choice = c.shorts?.takeIf { topic == Topic.SHORTS } ?: c
+                val onlyShorts = c.source.topic == Topic.SHORTS
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    c.latest.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                    choice.latest.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
                 }
-                Text("Show it under", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Topic.entries.forEach { t -> FilterChip(t == topic, { topic = t }, { Text(t.label) }) } }
-                val already = c.source.id in have
-                Button({ onAdd(c.source.copy(topic = topic)); onClose() }, Modifier.fillMaxWidth(), enabled = !already) { Text(if (already) "Already in your sources" else "Add ${c.source.name}") }
+                if (onlyShorts) Text("This channel makes only Shorts.", style = MaterialTheme.typography.bodyMedium)
+                else {
+                    Text("Show it under", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Topic.entries.filter { it != Topic.SHORTS || c.shorts != null }.forEach { t -> FilterChip(t == topic, { topic = t }, { Text(t.label) }) } }
+                }
+                val already = choice.source.id in have
+                Button({ onAdd(if (choice.source.topic == Topic.SHORTS) choice.source else choice.source.copy(topic = topic)); onClose() }, Modifier.fillMaxWidth(), enabled = !already) {
+                    Text(if (already) "Already in your sources" else "Add ${choice.source.name}" + if (choice.source.topic == Topic.SHORTS) " Shorts" else "")
+                }
             }
         }
     }

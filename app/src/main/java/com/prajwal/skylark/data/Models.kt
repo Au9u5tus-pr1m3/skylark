@@ -6,6 +6,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 enum class Topic(val label: String, val isNews: Boolean) {
+    SHORTS("Shorts", false),
     TECH("Tech & AI", true),
     MARKETS("Markets", true),
     LEARN("Learn", false),
@@ -68,12 +69,17 @@ data class Post(
     /** The article page has been checked for a video. */
     @ColumnInfo(defaultValue = "0") val looked: Boolean = false,
 ) {
-    val isYouTube get() = url.startsWith("https://www.youtube.com/watch")
+    /** An upright YouTube video of three minutes at most. */
+    val isShort get() = url.startsWith("https://www.youtube.com/shorts/")
+    val isYouTube get() = isShort || url.startsWith("https://www.youtube.com/watch")
     val host get() = url.substringAfter("://").substringBefore('/').removePrefix("www.")
     val publisher get() = if (sourceId == "hn" || isYouTube) sourceId else host
 
     /** There is a page to read, beyond what the post itself shows or plays. */
     val hasArticle get() = !isYouTube && concertId == null
+
+    /** What it's about, in a word or two. */
+    val about get() = if (topic == Topic.SHORTS) Shorts.subjectOf(sourceId).label else topic.label
 }
 
 /** Kept apart from posts so that a post deleted to save space still counts as seen if it is fetched again. */
