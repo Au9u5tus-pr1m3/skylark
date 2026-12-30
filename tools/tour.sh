@@ -5,12 +5,15 @@ mkdir -p shots
 adb() { timeout "${T:-60}" "$(which adb)" "$@"; }
 # Pop-ups about the emulator's own slow apps would cover this one.
 adb shell settings put global hide_error_dialogs 1
+# The same screen in fewer pixels, which this machine has to draw without a graphics chip.
+adb shell wm size 720x1600; adb shell wm density 280
+adb shell 'echo "_ --disable-gpu-rasterization --disable-accelerated-2d-canvas" > /data/local/tmp/webview-command-line'
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb logcat -c
-T=1200 adb logcat -v time "*:W" > shots/log.txt &
+T=1400 adb logcat -v time "*:W" > shots/log.txt &
 (while sleep 4; do adb pull /sdcard/Android/data/com.prajwal.skylark/files/shots/. shots/ > /dev/null 2>&1; done) & copying=$!
-T=900 adb shell am instrument -w com.prajwal.skylark.test/androidx.test.runner.AndroidJUnitRunner | tee shots/result.txt
+T=1150 adb shell am instrument -w com.prajwal.skylark.test/androidx.test.runner.AndroidJUnitRunner | tee shots/result.txt
 sleep 5; kill $copying
 adb pull /sdcard/Android/data/com.prajwal.skylark/files/shots/. shots/
 cat shots/notes.txt
@@ -28,7 +31,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 T=400 adb logcat -v time "*:W" > shots/release-log.txt &
 adb shell am start -W -n com.prajwal.skylark/.MainActivity
 sleep 40; picture 30-release
-adb shell input swipe 500 1700 500 700 120; sleep 5; picture 31-release-next
+adb shell input swipe 300 1130 320 460 400; sleep 6; picture 31-release-next
 tap 'Topics. Showing'; sleep 2; picture 32-release-topics
 tap 'text="Learn"'; sleep 14; picture 33-release-youtube
 # Close and reopen: the posts just looked at should be gone from the top.

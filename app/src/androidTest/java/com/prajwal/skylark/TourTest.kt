@@ -21,10 +21,16 @@ class TourTest {
     @Before fun open() { useStandInVideo(); app = start() }
     @After fun close() { ui.runOnMainSync { app.finish() }; Thread.sleep(1500) }
 
+    /** Waits for something to become true, as a slow machine takes its time. */
+    private fun soon(seconds: Int = 20, test: () -> Boolean): Boolean {
+        val end = System.currentTimeMillis() + seconds * 1000
+        while (true) { if (test()) return true; if (System.currentTimeMillis() > end) return false; Thread.sleep(250) }
+    }
     private fun shot(name: String, wait: Long = 1200) { Thread.sleep(wait); picture(name) }
     private fun check(what: String, ok: Boolean) { note((if (ok) "ok    " else "WRONG ") + what); if (!ok) wrong += what }
     private fun back() { shell("input keyevent 4"); Thread.sleep(1100) }
-    private fun next() = swipe(.4, .72, .42, .3)
+    private fun top() = screen().filter { it.words.length > 12 }.map { it.words }.toSet()
+    private fun next(): Boolean { val was = top(); swipe(.4, .72, .42, .3); return soon { top().let { now -> now.isNotEmpty() && now != was } } }
 
     private val vm by lazy { onMain { ViewModelProvider(app)[FeedViewModel::class.java] } }
     private fun webs() = onMain { app.window.decorView.webViews() }
@@ -34,7 +40,7 @@ class TourTest {
     private fun home(): List<Post> = vm.state.value.feeds!![null]!!.filterIsInstance<FeedItem.Entry>().map { it.story.lead }
     private fun postInView(): Post? { val seen = screen().map { it.words }.toSet(); return home().firstOrNull { it.title in seen } }
 
-    @Test(timeout = 600_000) fun tour() {
+    @Test(timeout = 900_000) fun tour() {
         assertTrue("posts arrive", await("Share", 90) != null)
         shot("01-home", 7000)
         val first = postInView()
@@ -45,7 +51,7 @@ class TourTest {
 
         // Topics grow out of the round button.
         check("topics button", tap("Topics…")); picture("04-topics")
-        tap("Learn", 3500); picture("05-learn-video")
+        tap("Learn"); soon { video().let { it.plays() && it.optDouble("at") > 1 } }; shot("05-learn-video")
         var v = video(); note("learn: $v")
         check("a video plays by itself", v.plays() && v.optDouble("at") > .3)
         check("and can be seen: ${v.opt("width")} by ${v.opt("height")}", v.optDouble("height") > 200 && v.optInt("seen") == 640)
@@ -57,15 +63,16 @@ class TourTest {
         val p = IntArray(2); player()?.let { w -> onMain { w.getLocationOnScreen(p) } }
         val middle = (p[1] + v.optDouble("height", 0.0) * 1.3) / size.y
         note("player at ${p.toList()}, swiping from $middle")
-        swipe(.5, middle, .5, middle - .3, wait = 3500); picture("06-swiped-from-video")
-        v = video(); note("next: $v, showing ${screen().map { it.words }.filter { it !in watched }.take(4)}")
-        check("swiping from the video moves on to the next one", v.optString("id").let { it != before && it != "" } && v.plays())
-        check("sound turns off", tap("Turn sound off") && video().optBoolean("muted"))
-        check("and on again", tap("Turn sound on") && !video().optBoolean("muted", true))
+        swipe(.5, middle, .5, middle - .3)
+        val moved = soon { video().let { it.optString("id") != before && it.plays() } }
+        shot("06-swiped-from-video"); v = video(); note("next: $v, showing ${screen().map { it.words }.filter { it !in watched }.take(4)}")
+        check("swiping from the video moves on to the next one", moved)
+        check("sound turns off", tap("Turn sound off") && soon { video().optBoolean("muted") })
+        check("and on again", tap("Turn sound on") && soon { !video().optBoolean("muted", true) })
 
         // Back home, to a news post with a video in it.
-        back(); Thread.sleep(1200)
-        check("back returns to For you", find("Topics. Showing For you") != null)
+        back()
+        check("back returns to For you", await("Topics. Showing For you") != null)
         check("only this post's video plays, if it has one", video().let { !it.plays() || it.optString("id") == postInView()?.videoId })
         var post: Post? = null
         for (i in 0..14) {
@@ -74,7 +81,8 @@ class TourTest {
             next()
         }
         onMain { vm.videos[post!!.id] = "aaaaaaaaaa1" }
-        shot("07-news-with-video", 4000)
+        soon { video().let { it.optString("id") == "aaaaaaaaaa1" && it.plays() && it.optDouble("at") > 1 } }
+        shot("07-news-with-video")
         v = video(); note("news: $v")
         check("a video found in an article plays on its post", v.optString("id") == "aaaaaaaaaa1" && v.plays())
         val at = v.optDouble("at")
@@ -82,10 +90,12 @@ class TourTest {
         // Slide the article up. The video moves to the top and carries on.
         val handle = find("Read article")!!.box
         shell("input swipe ${handle.centerX()} ${handle.centerY()} ${handle.centerX()} ${(size.y * .45).toInt()} 420")
-        shot("08-article-rising", 300)
-        shot("09-article-under-video", 9000)
+        picture("08-article-rising")
+        val opened = await("Close article") != null
+        soon(40) { webs().any { w -> w !== player() && w.ask("JSON.stringify({ n: document.body ? document.body.innerText.length : 0 })").optInt("n") > 500 } }
+        shot("09-article-under-video", 3000)
         v = video(); player()?.let { w -> onMain { w.getLocationOnScreen(p) } }; note("reading: $v at ${p.toList()}")
-        check("the article is open", find("Close article") != null)
+        check("the article is open", opened)
         check("its video sits at the top: ${p[1]}", p[1] in 1..size.y / 12)
         check("and played on without a break", v.plays() && v.optDouble("at") > at + 4)
         val site = webs().firstOrNull { it !== player() }
@@ -93,23 +103,24 @@ class TourTest {
         swipe(.5, .8, .5, .45, 300); shot("10-article-scrolled")
         note("site: ${site?.ask("JSON.stringify({ h: innerHeight, scroll: scrollY })")}")
         check("still playing while reading on", video().plays())
-        tap("Close article", 1800); picture("11-closed")
+        tap("Close article"); soon { find("Close article") == null }; shot("11-closed")
         check("closing it brings the post back, still playing", find("Read article") != null && find("Close article") == null && video().plays())
-        next()
+        next(); soon { video().let { !it.plays() || it.optString("id") != "aaaaaaaaaa1" } }
         check("and the video stops on the next post", video().let { !it.plays() || it.optString("id") != "aaaaaaaaaa1" })
 
         // Save, find it, open it from there.
-        check("saves", tap("Save") && find("Remove from saved") != null)
+        check("saves", tap("Save") && await("Remove from saved") != null)
         tap("Saved"); shot("12-saved")
         val card = await("Remove from saved")!!.box
-        tap(size.x / 2, card.centerY(), 2500); picture("13-saved-post")
-        check("a saved post opens in full", find("Back to saved") != null)
-        back(); check("and goes back to the list", find("Search saved posts") != null)
+        tap(size.x / 2, card.centerY())
+        check("a saved post opens in full", await("Back to saved") != null)
+        shot("13-saved-post", 2000)
+        back(); check("and goes back to the list", await("Search saved posts") != null)
 
         tap("Sources"); shot("14-sources")
-        tap("Add source", 1500); picture("15-add")
-        check("adding is explained", find("Channel name or link") != null)
-        tap("Channel name or link"); shell("input text Tom%sScott"); Thread.sleep(800); tap("Find", 8000); picture("16-found")
+        tap("Add source"); check("adding is explained", await("Channel name or link") != null)
+        shot("15-add"); tap("Channel name or link"); shell("input text infographics%sshow"); Thread.sleep(1500); tap("Find")
+        soon(30) { find("Add") != null || screen().any { it.words.startsWith("No YouTube channel") || it.words.contains("already") } }; shot("16-found")
         back(); if (find("Home") == null) back()
         if (find("Home") == null) back()
 
@@ -122,7 +133,7 @@ class TourTest {
             check("the small player appears", await("Stop and close player", 30) != null)
             shot("17-concert", 9000)
             next(); shot("18-concert-goes-on")
-            check("music goes on over the next post", vm.player.now.value?.playing == true)
+            check("music goes on over the next post", soon { onMain { vm.player.now.value?.playing } == true })
             tap("Stop and close player")
         }
         assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
