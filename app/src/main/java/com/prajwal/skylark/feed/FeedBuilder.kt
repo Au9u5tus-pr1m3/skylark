@@ -18,15 +18,19 @@ object FeedBuilder {
     /** A channel with a Short from the last three days has its turn before the ones without. */
     private const val FRESH = 72 * HOUR
 
+    /** GitHub lists the marks a project's build machines leave among its releases, such as "trunk/555a33747e07". */
+    private val buildMark = Regex("^(trunk|ciflow|viable|nightly|main|master)/|[0-9a-f]{12,}", RegexOption.IGNORE_CASE)
+
     /** Newest first, with each extra outlet covering a story worth three hours of freshness. */
     fun score(s: Story): Long =
         s.all.minOf { it.publishedAt } + minOf((s.outlets.size - 1) * BOOST_PER_OUTLET, MAX_BOOST)
 
     fun news(posts: List<Post>, sources: List<Source>, now: Long): List<Story> {
         val official = sources.filter { it.official }.map { it.id }.toSet()
+        val real = posts.filterNot { it.sourceId.startsWith("gh-") && buildMark.containsMatchIn(it.title) }
         // A project that releases every day is news once: only its latest version matters.
-        val latest = posts.filter { it.sourceId.startsWith("gh-") && it.url.contains("/releases/") }.groupBy { it.sourceId }.mapValues { (_, ps) -> ps.maxOf { it.publishedAt } }
-        val recent = posts.filter { it.topic.isNews && now - it.publishedAt <= NEWS_WINDOW && it.publishedAt == (latest[it.sourceId] ?: it.publishedAt) }
+        val latest = real.filter { it.sourceId.startsWith("gh-") && it.url.contains("/releases/") }.groupBy { it.sourceId }.mapValues { (_, ps) -> ps.maxOf { it.publishedAt } }
+        val recent = real.filter { it.topic.isNews && now - it.publishedAt <= NEWS_WINDOW && it.publishedAt == (latest[it.sourceId] ?: it.publishedAt) }
         val perSource = HashMap<String, Int>()
         return Grouping.group(recent, official).sortedByDescending(::score)
             .filter { s -> s.outlets.size > 1 || perSource.merge(s.lead.sourceId, 1, Int::plus)!! <= PER_SOURCE }

@@ -184,7 +184,7 @@ fun PostPager(
         key = { current.getOrNull(it)?.key ?: "gone-$it" },
     ) { i ->
         when (val item = items.getOrNull(i)) {
-            is FeedItem.Entry -> PostPage(item.story, reel)
+            is FeedItem.Entry -> PostPage(item.story, reel, down)
             null -> Unit
             else -> other(item)
         }

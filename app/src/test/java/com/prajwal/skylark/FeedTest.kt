@@ -237,6 +237,10 @@ https://shop.example.com</media:description></media:group></entry></feed>"""
     @Test fun `only a project's latest release is news`() {
         val posts = listOf(post("gh-x", "v1", 30, url = "https://github.com/x/x/releases/tag/1"), post("gh-x", "v2", 2, url = "https://github.com/x/x/releases/tag/2"))
         assertEquals(listOf("v2"), FeedBuilder.news(posts, emptyList(), NOW).map { it.lead.title })
+        // Marks left by build machines are newer, but they are not releases.
+        val marks = listOf("trunk/555a33747e071fe77195d443fe413b4768454014", "viable/strict/1735550000", "ciflow/trunk/171234").mapIndexed { i, t -> post("gh-x", t, .1 * (i + 1), url = "https://github.com/x/x/releases/tag/m$i") }
+        assertEquals(listOf("v2"), FeedBuilder.news(posts + marks, emptyList(), NOW).map { it.lead.title })
+        assertEquals(1, FeedBuilder.news(listOf(post("gh-x", "PyTorch 2.12.0 Release", url = "https://github.com/x/x/releases/tag/3")), emptyList(), NOW).size)
     }
 
     @Test fun `source ids are unique`() = assertEquals(Catalog.sources.size, Catalog.sources.map { it.id }.toSet().size)

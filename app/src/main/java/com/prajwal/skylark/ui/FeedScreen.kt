@@ -35,7 +35,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
@@ -138,10 +137,9 @@ fun FeedScreen(
                         PullToRefreshDefaults.Indicator(pull, places.held, Modifier.align(Alignment.TopCenter).padding(top = reel.room.calculateTopPadding() - 10.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, color = MaterialTheme.colorScheme.primary)
                     },
                 ) {
-                    val page = Modifier.fillMaxSize().graphicsLayer { translationY = down() }
-                    if (empty) Column(page.verticalScroll(rememberScrollState())) { Box(Modifier.fillScreen()) { Waiting(state, reel.room, onSources) } }
+                    if (empty) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { Box(Modifier.fillScreen()) { Waiting(state, reel.room, onSources) } }
                     else PostPager(
-                        shown, feed.pager, active && topics.settledPage == number && !topics.isScrollInProgress || active && topics.currentPage == number && reel.stage.postId != null, reel, page,
+                        shown, feed.pager, active && topics.settledPage == number && !topics.isScrollInProgress || active && topics.currentPage == number && reel.stage.postId != null, reel,
                         sideways = { (number - topics.currentPage - topics.currentPageOffsetFraction) * topics.layoutInfo.pageSize },
                         down = down, onSeen = { onSeen(topic, it) }, onNearEnd = { onNearEnd(topic) }, onLook = onLook,
                     ) { CaughtUp(topic, reel.room) }

@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -147,21 +148,25 @@ fun initials(name: String): String {
 
 private enum class Look { VIDEO, CONCERT, PICTURE, WORDS }
 
-/** One post, filling the screen. */
+/**
+ * One post, filling the screen.
+ *
+ * @param down how far it has been pulled down. What is on the page goes along with the finger; the colours behind it stay.
+ */
 @Composable
-fun PostPage(story: Story, reel: Reel, modifier: Modifier = Modifier) =
-    if (story.lead.isShort && story.lead.videoId != null) Upright(story.lead, story.lead.videoId, reel, modifier) else Usual(story, reel, modifier)
+fun PostPage(story: Story, reel: Reel, down: () -> Float = { 0f }) =
+    if (story.lead.isShort && story.lead.videoId != null) Upright(story.lead, story.lead.videoId, reel, down) else Usual(story, reel, down)
 
 /**
  * A Short: the video as tall as it can be, then where it's from, what it's called, and as much of its description as
  * fits. The words always get the same room, so the video is the same size from one Short to the next.
  */
 @Composable
-private fun Upright(post: Post, video: String, reel: Reel, modifier: Modifier) {
+private fun Upright(post: Post, video: String, reel: Reel, down: () -> Float) {
     var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    Box(modifier.fillMaxSize().onPlaced { page = it }) {
+    Box(Modifier.fillMaxSize()) {
         Haze(post.image, post.topic)
-        Column(Modifier.fillMaxSize().padding(top = reel.room.calculateTopPadding() - 8.dp, bottom = reel.room.calculateBottomPadding() - 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().graphicsLayer { translationY = down() }.onPlaced { page = it }.padding(top = reel.room.calculateTopPadding() - 8.dp, bottom = reel.room.calculateBottomPadding() - 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { VideoSlot(post, video, reel.stage) { page } }
             Row(
                 Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 9.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically,
@@ -183,7 +188,7 @@ private fun Upright(post: Post, video: String, reel: Reel, modifier: Modifier) {
 }
 
 @Composable
-private fun Usual(story: Story, reel: Reel, modifier: Modifier) {
+private fun Usual(story: Story, reel: Reel, down: () -> Float) {
     val post = story.lead
     val video = reel.videoIn(post)
     var pictureFailed by remember(post.id) { mutableStateOf(false) }
@@ -197,9 +202,9 @@ private fun Usual(story: Story, reel: Reel, modifier: Modifier) {
     var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val tall = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
 
-    Box(modifier.fillMaxSize().onPlaced { page = it }) {
+    Box(Modifier.fillMaxSize()) {
         Haze(picture ?: video?.let(FeedParser::thumbnail), post.topic)
-        Column(Modifier.fillMaxSize().padding(reel.room), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().graphicsLayer { translationY = down() }.onPlaced { page = it }.padding(reel.room), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 when (look) {
                     Look.VIDEO -> VideoSlot(post, video!!, reel.stage) { page }
