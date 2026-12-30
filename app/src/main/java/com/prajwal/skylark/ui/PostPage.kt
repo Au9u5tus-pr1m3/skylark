@@ -110,6 +110,9 @@ class Reel(
 ) {
     fun videoIn(post: Post) = post.videoId ?: videos[post.id]
 
+    /** What a post needs to be more than a blank page. */
+    fun picturesOf(post: Post) = listOfNotNull(videoIn(post)?.let { stills(post, it).first() }, post.image).distinct()
+
     /** The same, with more room kept clear at the bottom. */
     fun raised(by: Dp) = Reel(stage, sheet, actions, saved, concert, videos, PaddingValues(top = room.calculateTopPadding(), bottom = room.calculateBottomPadding() + by))
 }
@@ -313,6 +316,11 @@ private fun Modifier.uprightShape() = layout { child, limits ->
     layout(w, h) { placed.place(0, 0) }
 }
 
+/** What a video looks like before it plays. The first choice exists for most videos, the second for all of them. */
+private fun stills(post: Post, video: String) = "https://i.ytimg.com/vi/$video".let { at ->
+    if (post.isShort) listOf(FeedParser.uprightThumbnail(video), "$at/hq720.jpg") else listOf("$at/maxresdefault.jpg", FeedParser.thumbnail(video))
+}
+
 /** Holds the video's place on the post. The player itself sits above the feed and lines itself up with this. */
 @Composable
 private fun BoxScope.VideoSlot(post: Post, video: String, stage: VideoStage, page: () -> LayoutCoordinates?) {
@@ -323,15 +331,13 @@ private fun BoxScope.VideoSlot(post: Post, video: String, stage: VideoStage, pag
     // Most start so soon that a sign of loading would only be a flicker.
     var slow by remember(video) { mutableStateOf(false) }
     LaunchedEffect(mine) { slow = false; if (mine) { delay(700); slow = true } }
-    // The first choice of thumbnail exists for most videos, the second for all of them.
     var best by remember(video) { mutableStateOf(true) }
-    val still = if (post.isShort) (if (best) FeedParser.uprightThumbnail(video) else "https://i.ytimg.com/vi/$video/hq720.jpg") else if (best) "https://i.ytimg.com/vi/$video/maxresdefault.jpg" else FeedParser.thumbnail(video)
     Box(
         (if (post.isShort) Modifier.uprightShape() else Modifier.videoShape()).onGloballyPositioned { me -> page()?.takeIf { it.isAttached }?.let { place = it.localBoundingBoxOf(me, clipBounds = false) } }
             .clickable(remember { MutableInteractionSource() }, null, enabled = !mine, onClickLabel = "Play video", role = Role.Button) { stage.play(post.id, video, post.isShort) },
         contentAlignment = Alignment.Center,
     ) {
-        AsyncImage(still, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { best = false })
+        AsyncImage(stills(post, video)[if (best) 0 else 1], null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { best = false })
         val problem = stage.problem.takeIf { mine }
         when {
             problem != null -> Trouble(problem, stage) { stage.retry() }

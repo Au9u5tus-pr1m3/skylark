@@ -63,8 +63,13 @@ class SwipeTest {
     private var closed = 0
     private var refreshes = 0
 
+    /** Every picture that was asked for, though none ever comes. */
+    private val pictures = java.util.concurrent.CopyOnWriteArrayList<String>()
+
     @OptIn(coil3.annotation.DelicateCoilApi::class)
-    @Before fun noInternet() = coil3.SingletonImageLoader.setUnsafe(coil3.ImageLoader.Builder(compose.activity).serviceLoaderEnabled(false).build())
+    @Before fun noInternet() = coil3.SingletonImageLoader.setUnsafe(coil3.ImageLoader.Builder(compose.activity).serviceLoaderEnabled(false).eventListener(object : coil3.EventListener() {
+        override fun onStart(request: coil3.request.ImageRequest) { pictures += request.data.toString() }
+    }).build())
 
     private fun start() {
         val actions = PostActions({ lifted = it.id }, { opened = it.id }, {}, {}, {}, {}, {}, {}, {})
@@ -330,6 +335,21 @@ class SwipeTest {
         feed.performTouchInput { swipeUp(durationMillis = 100) }
         rest()
         assertNull("and it stops on a post without one", stage.postId)
+    }
+
+    @Test fun `pictures are fetched a few posts ahead, once each`() {
+        fun picture(i: Int) = "https://example.com/$i.jpg"
+        state = FeedState(feeds = mapOf(null to (0..9).map { FeedItem.Entry(Story(post("p$it", "Post $it").copy(image = picture(it)))) }))
+        start()
+        rest()
+        assertEquals((0..5).map(::picture).toSet(), pictures.toSet())
+        repeat(3) { feed.performTouchInput { swipeUp(durationMillis = 100) }; rest() }
+        assertEquals((0..8).map(::picture).toSet(), pictures.toSet())
+        assertEquals("the last of them only once so far", 1, pictures.count { it == picture(8) })
+        // A Short's still picture too, which is the one its page is going to ask for.
+        state = FeedState(feeds = mapOf(null to home.take(4) + short("s1", "aaaaaaaaaa1")), edition = 1)
+        rest()
+        assertTrue("https://i.ytimg.com/vi/aaaaaaaaaa1/oar2.jpg" in pictures)
     }
 
     @Test fun `flicking past does not count as seen`() {

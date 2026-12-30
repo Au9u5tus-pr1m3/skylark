@@ -1,5 +1,6 @@
 package com.prajwal.skylark.ui
 
+import android.content.Context
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.spring
@@ -30,9 +31,15 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import coil3.SingletonImageLoader
+import coil3.annotation.ExperimentalCoilApi
+import coil3.decode.BlackholeDecoder
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import com.prajwal.skylark.data.FeedItem
 import com.prajwal.skylark.data.Post
 import com.prajwal.skylark.media.TIMELINE_DP
@@ -50,6 +57,15 @@ import kotlin.math.round
 
 /** What there is to play on a post, and whether the post has come to rest. */
 private data class Playable(val postId: String?, val video: String?, val again: Boolean, val atRest: Boolean = false)
+
+/** How many posts ahead pictures are fetched. The next one doesn't need it, as it is drawn already. */
+private val AHEAD = 2..5
+
+/** Only as far as the phone's storage. They are not needed in memory yet. */
+@OptIn(ExperimentalCoilApi::class)
+private fun Context.fetchPicture(url: String) {
+    SingletonImageLoader.get(this).enqueue(ImageRequest.Builder(this).data(url).memoryCachePolicy(CachePolicy.DISABLED).decoderFactory(BlackholeDecoder.Factory()).build())
+}
 
 /** How far a slow drag has to go to count as meant, as part of the screen. Changing topic takes more. */
 private const val ENOUGH = .18f
@@ -158,6 +174,8 @@ fun PostPager(
     val current by rememberUpdatedState(items)
     val now by rememberUpdatedState(reel)
     val stage = reel.stage
+    val context = LocalContext.current
+    val asked = remember(pager) { HashSet<String>() }
     fun postAt(i: Int) = (current.getOrNull(i) as? FeedItem.Entry)?.story?.lead
     fun playableAt(i: Int) = postAt(i).let { p -> Playable(p?.id, p?.let(now::videoIn), p?.isShort == true) }
 
@@ -187,6 +205,10 @@ fun PostPager(
                 snapshotFlow { pager.isScrollInProgress }.first { !it }
                 stage.prepare(next.postId!!, next.video!!, next.again)
             }
+        }
+        // However quick the swipes, there is a picture to land on.
+        LaunchedEffect(pager) {
+            snapshotFlow { AHEAD.mapNotNull { postAt(pager.currentPage + it) } }.distinctUntilChanged().collect { posts -> posts.flatMap(now::picturesOf).filter(asked::add).forEach(context::fetchPicture) }
         }
         // A post counts as seen once it has been on screen for most of a second, so flicking past does not count.
         LaunchedEffect(pager) { snapshotFlow { current.getOrNull(pager.settledPage) }.distinctUntilChanged().collectLatest { delay(700); it?.let { i -> onSeen(listOf(i)) } } }

@@ -233,6 +233,13 @@ class FeedViewModelTest {
         vm.hideSource(channel)
         vm.unhide(channel)
         await("undo") { vm.feed(Topic.SHORTS).keys() == before }
+        // A channel added by hand joins the subject it was given.
+        val mine = Shorts.source("UCmine000000000000000000", "Mine", null, builtIn = false, Subject.SPACE)
+        vm.add(mine)
+        await("its Shorts") { vm.feed(Topic.SHORTS).any { (it as FeedItem.Entry).story.lead.sourceId == mine.id } }
+        assertEquals(setOf(Subject.SPACE), about())
+        choose(Subject.ART)
+        assertTrue(vm.feed(Topic.SHORTS).none { (it as FeedItem.Entry).story.lead.sourceId == mine.id })
         choose(null)
         assertEquals(everything, about())
     }

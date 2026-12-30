@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -166,8 +167,11 @@ private fun AddSheet(have: Set<String>, onFind: suspend (String) -> Candidate, o
     var topic by rememberSaveable { mutableStateOf(Topic.LEARN) }
     var subject by rememberSaveable { mutableStateOf(Subject.YOURS) }
     val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
     fun find() {
         if (busy || link.isBlank()) return
+        // Puts the keyboard away, as what is found needs the room.
+        focus.clearFocus()
         busy = true; error = null; found = null
         scope.launch {
             runCatching { onFind(link) }.onSuccess {

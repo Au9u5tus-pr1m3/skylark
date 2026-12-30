@@ -140,7 +140,8 @@ class TourTest {
         tap("Sources"); shot("14-sources")
         tap("Add source"); check("adding is explained", await("Channel name or link") != null)
         shot("15-add"); tap("Channel name or link"); shell("input text infographics%sshow"); Thread.sleep(1500); tap("Find")
-        soon(30) { find("Add") != null || screen().any { it.words.startsWith("No YouTube channel") || it.words.contains("already") } }; shot("16-found")
+        soon(30) { find("Show it under") != null || screen().any { it.words.startsWith("No YouTube channel") } }; shot("16-found")
+        if (find("Show it under") != null) { tap("Shorts"); check("a channel's Shorts can go in a category", await("Category") != null && tap("History") && screen().any { it.words.endsWith(" Shorts") || "already" in it.words.lowercase() }); shot("16-found-shorts") }
         back(); if (find("Home") == null) back()
         if (find("Home") == null) back()
 

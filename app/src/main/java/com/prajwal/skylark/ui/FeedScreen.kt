@@ -127,7 +127,7 @@ fun FeedScreen(
                 // A new edition starts every topic from the top, including ones not on screen just now. So does another choice of Shorts.
                 val edition: Any = if (topic == Topic.SHORTS) state.edition to state.subject else state.edition
                 val feed = remember(places, edition) { places.feed(number, edition) }
-                val here = if (topic == Topic.SHORTS) reel.raised(StripHeight + 8.dp) else reel
+                val here = if (topic == Topic.SHORTS) remember(reel) { reel.raised(StripHeight + 8.dp) } else reel
                 feed.count = shown.size.coerceAtLeast(1)
                 SideEffect { places.shown[number] = feed }
                 val pull = feed.pull
