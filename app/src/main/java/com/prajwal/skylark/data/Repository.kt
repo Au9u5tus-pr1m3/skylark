@@ -33,12 +33,20 @@ class Repository(private val db: Db, private val net: Net, private val archives:
     val sources = db.sources().watch()
     val saved = db.posts().watchSaved()
 
+    /** Brings the list of sources up to date with this version of the app. Usually there is nothing to change. */
     suspend fun seed() {
         db.sources().add(Catalog.sources)
-        Catalog.sources.forEach { db.sources().refreshBuiltIn(it.id, it.name, it.topic, it.kind, it.url, it.official, it.note, it.icon) }
+        val have = db.sources().all().filter { it.builtIn }.associateBy { it.id }
+        fun Source.facts() = listOf(name, topic, kind, url, official, note, icon)
+        Catalog.sources.filter { s -> have[s.id]?.let { it.facts() != s.facts() } == true }
+            .forEach { db.sources().refreshBuiltIn(it.id, it.name, it.topic, it.kind, it.url, it.official, it.note, it.icon) }
         db.sources().dropRetired(Catalog.sources.map { it.id })
+    }
+
+    /** Throws out what is no longer needed. */
+    suspend fun tidy() {
         db.posts().prune(clock() - 7 * DAY)
-        db.posts().keepLatest(40)
+        db.posts().keepLatest(25)
     }
 
     suspend fun snapshot() = Snapshot(db.posts().live(), db.sources().all(), db.posts().seenIds().toSet())

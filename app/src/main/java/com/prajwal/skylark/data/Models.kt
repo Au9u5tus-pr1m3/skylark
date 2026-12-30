@@ -79,7 +79,7 @@ data class Post(
     val hasArticle get() = !isYouTube && concertId == null
 
     /** What it's about, in a word or two. */
-    val about get() = if (topic == Topic.SHORTS) Shorts.subjectOf(sourceId).label else topic.label
+    val about get() = Shorts.subjectOf(sourceId).takeIf { topic == Topic.SHORTS && it != Subject.YOURS }?.label ?: topic.label
 }
 
 /** Kept apart from posts so that a post deleted to save space still counts as seen if it is fetched again. */

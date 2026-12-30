@@ -5,6 +5,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Point
 import android.graphics.Rect
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -64,9 +67,22 @@ fun await(words: String, seconds: Int = 15): Item? {
 fun tap(x: Int, y: Int, wait: Long = 1000) { shell("input tap $x $y"); Thread.sleep(wait) }
 fun tap(words: String, wait: Long = 1000): Boolean = await(words)?.let { tap(it.box.centerX(), it.box.centerY(), wait); true } ?: false
 
-/** Positions are parts of the screen, from 0 to 1. Not too fast: on a busy emulator a quick one arrives as a touch and a release with nothing in between. */
+/**
+ * Positions are parts of the screen, from 0 to 1. Android's own swipe command waits for the app before every move, so on
+ * a slow machine a quick one turns into a touch and a release with nothing in between. A finger doesn't wait, nor does this.
+ */
 fun swipe(x1: Double, y1: Double, x2: Double, y2: Double, ms: Int = 420, wait: Long = 1500) {
-    shell("input swipe ${(size.x * x1).toInt()} ${(size.y * y1).toInt()} ${(size.x * x2).toInt()} ${(size.y * y2).toInt()} $ms")
+    val start = SystemClock.uptimeMillis()
+    fun send(action: Int, at: Long) {
+        val part = ((at - start).toDouble() / ms).coerceAtMost(1.0)
+        val e = MotionEvent.obtain(start, at, action, (size.x * (x1 + (x2 - x1) * part)).toFloat(), (size.y * (y1 + (y2 - y1) * part)).toFloat(), 0)
+        e.source = InputDevice.SOURCE_TOUCHSCREEN
+        ui.uiAutomation.injectInputEvent(e, false)
+        e.recycle()
+    }
+    send(MotionEvent.ACTION_DOWN, start)
+    while (true) { Thread.sleep(8); val now = SystemClock.uptimeMillis(); if (now >= start + ms) break; send(MotionEvent.ACTION_MOVE, now) }
+    send(MotionEvent.ACTION_UP, SystemClock.uptimeMillis())
     Thread.sleep(wait)
 }
 

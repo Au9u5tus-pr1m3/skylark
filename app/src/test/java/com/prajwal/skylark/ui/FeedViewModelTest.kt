@@ -170,6 +170,6 @@ class FeedViewModelTest {
         assertEquals("sh-UConly000000000000000000", only.source.id)
         assertEquals("known by name", "yt-UCOT2iLov0V7Re7ku_3UBtcQ", add.find("hank green").source.id)
         app.repository.addSource(both.shorts!!.source)
-        assertEquals(Subject.YOURS.label, app.repository.snapshot().posts.first { it.isShort }.about)
+        assertEquals("Shorts", app.repository.snapshot().posts.first { it.isShort }.about)
     }
 }

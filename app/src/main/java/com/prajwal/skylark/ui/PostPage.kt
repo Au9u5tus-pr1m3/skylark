@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,6 +65,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -325,6 +328,7 @@ private fun BoxScope.VideoSlot(post: Post, video: String, stage: VideoStage, pag
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Trouble(problem: Problem, stage: VideoStage, onRetry: () -> Unit) {
     val open = LocalOpenVideo.current
@@ -332,8 +336,8 @@ private fun Trouble(problem: Problem, stage: VideoStage, onRetry: () -> Unit) {
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = .74f)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(problem.text, style = MaterialTheme.typography.titleSmall, color = Color.White)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(problem.text, style = MaterialTheme.typography.titleSmall, color = Color.White, textAlign = TextAlign.Center)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             LightPill("Open in YouTube") { stage.postId?.let(open) }
             if (problem != Problem.GONE) LightPill("Try again", onRetry)
         }

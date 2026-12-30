@@ -68,6 +68,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             repo.seed()
             show(repo.snapshot())
+            repo.tidy()
             refresh(byHand = false)
         }
     }

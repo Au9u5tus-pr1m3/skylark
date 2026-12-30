@@ -229,7 +229,7 @@ fun App(vm: FeedViewModel) {
                 ) {
                     when (place) {
                         Place.HOME -> GlassButton(topic.icon, "Topics. Showing ${topic.title}", size = BarHeight, tint = topic?.tint ?: MaterialTheme.colorScheme.primary) { menu = !menu }
-                        Place.SAVED -> GlassButton(R.drawable.ic_search, "Search saved posts", size = BarHeight) { shelf = null; searches++ }
+                        Place.SAVED -> if (shelf != null) GlassButton(R.drawable.ic_back, "Back to saved", size = BarHeight) { stage.stop(); shelf = null } else GlassButton(R.drawable.ic_search, "Search saved posts", size = BarHeight) { searches++ }
                         Place.SOURCES -> GlassButton(R.drawable.ic_add, "Add source", size = BarHeight) { adding = true }
                     }
                 }
@@ -237,8 +237,9 @@ fun App(vm: FeedViewModel) {
                     concert != null, Modifier.align(Alignment.BottomCenter).padding(bottom = under + BarHeight + 10.dp).then(away),
                     enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
                 ) { concert?.let { MiniPlayer(it, vm.player::toggle, vm.player::next, vm.player::stop) } }
-                if (shelf != null) GlassButton(R.drawable.ic_back, "Back to saved", Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = top + 8.dp).then(away)) { stage.stop(); shelf = null }
-                TopPills(state, places, place == Place.HOME && shelf == null && !sheet.up && !stage.showing, Modifier.align(Alignment.TopCenter).padding(top = top + 10.dp), vm::showWaiting)
+                // Nothing may be drawn over the player, and a Short reaches right up to where these messages go.
+                val covered = stage.showing && stage.slot.top < with(density) { (top + 58.dp).toPx() }
+                TopPills(state, places, place == Place.HOME && shelf == null && !sheet.up && !stage.showing, covered, Modifier.align(Alignment.TopCenter).padding(top = top + 10.dp), vm::showWaiting)
                 if (menu) Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close menu") { menu = false })
                 Box(Modifier.align(Alignment.BottomCenter).padding(bottom = under + BarHeight + 12.dp).widthIn(max = 470.dp).fillMaxWidth().padding(horizontal = 18.dp), contentAlignment = Alignment.BottomEnd) {
                     TopicMenu(menu, places.topics.currentPage, { i -> menu = false; stage.stop(); scope.launch { places.topics.scrollToPage(i) } })
@@ -290,14 +291,14 @@ internal fun Player(stage: VideoStage, sheet: SheetState, dock: Float, pager: Pa
 
 /** Short messages at the top: which topic this is just after changing it, new stories waiting, and being offline. */
 @Composable
-private fun BoxScope.TopPills(state: FeedState, places: FeedPlaces, show: Boolean, modifier: Modifier, onShowWaiting: () -> Unit) {
+private fun BoxScope.TopPills(state: FeedState, places: FeedPlaces, show: Boolean, covered: Boolean, modifier: Modifier, onShowWaiting: () -> Unit) {
     var changed by remember { mutableStateOf(false) }
     LaunchedEffect(places) { snapshotFlow { places.topics.settledPage }.drop(1).collectLatest { changed = true; delay(1_300); changed = false } }
     var toldOffline by remember { mutableStateOf(false) }
     LaunchedEffect(state.offline) { if (state.offline) { delay(5_000); toldOffline = true } else toldOffline = false }
     val topic = feeds[places.topics.currentPage]
     val what = when {
-        !show && !changed -> 0
+        covered || !show && !changed -> 0
         changed -> 1
         topic == null && state.waiting > 0 -> 2
         state.offline && !toldOffline && state.feeds?.get(null).orEmpty().any { it is FeedItem.Entry } -> 3

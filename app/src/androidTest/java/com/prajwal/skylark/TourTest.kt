@@ -169,15 +169,17 @@ class TourTest {
         val middle = (p[1] + high / 2) / size.y
         val timeline = (p[1] + high - 30 * density) / size.y
 
-        for ((speed, ms) in listOf("slow" to 900, "quick" to 200, "quick" to 160)) {
-            val from = posts(Topic.SHORTS).indexOf(postInView(Topic.SHORTS)); val before = video().optString("id")
+        fun place() = posts(Topic.SHORTS).indexOf(postInView(Topic.SHORTS))
+        for ((speed, ms) in listOf("slow" to 900, "quick" to 160)) {
+            val from = place(); val before = video().optString("id")
             swipe(.5, middle, .52, middle - .3, ms)
-            val moved = soon { video().let { it.plays() && it.optString("id") != before } }
-            val to = posts(Topic.SHORTS).indexOf(postInView(Topic.SHORTS))
-            check("a $speed swipe up on the video brings the next one: from $from to $to", moved && to == from + 1)
+            check("a $speed swipe up on the video brings the next one, playing", soon { video().let { it.plays() && it.optString("id") != before } } && place() == from + 1)
         }
-        swipe(.5, middle - .15, .48, middle + .2, 220)
-        check("and down goes back", soon { posts(Topic.SHORTS).indexOf(postInView(Topic.SHORTS)) == 2 && video().plays() }); shot("41-short-again")
+        // Flick after flick, as anyone would.
+        val steps = (0..9).map { n -> val from = place(); swipe(.5, middle + .1, .54, middle - .15, 90 + 12 * n, 500); soon(6) { place() == from + 1 }; place() - from }
+        check("ten flicks, ten Shorts: $steps", steps.all { it == 1 })
+        swipe(.5, middle - .15, .48, middle + .2, 150)
+        check("and down goes back", soon { place() == 11 && video().plays() }); shot("41-short-again")
 
         soon { video().optDouble("at") > 4 }
         player()?.ask("(player.end(), '{}')")
@@ -186,10 +188,10 @@ class TourTest {
         val last = video().optString("id")
         swipe(.25, timeline, .8, timeline + .003, 300)
         check("a drag along the timeline is the player's", find("Topics. Showing Shorts") != null && video().let { it.plays() && it.optString("id") == last })
-        swipe(.85, middle, .15, middle + .01, 260)
+        swipe(.75, middle, .25, middle + .02, 170)
         check("a sideways swipe on the video changes topic", await("Topics. Showing Tech & AI") != null)
         check("and the Short stops", soon { video().let { !it.plays() || it.optString("id") != last } }); shot("42-swiped-sideways")
-        val watched = posts(Topic.SHORTS).take(4).map { it.id }.toSet()
+        val watched = posts(Topic.SHORTS).take(12).map { it.id }.toSet()
         back()
         check("Shorts watched there don't come again in For you", await("Topics. Showing For you") != null && home().none { it.id in watched })
 
@@ -199,7 +201,7 @@ class TourTest {
         check("saves", tap("Save") && await("Remove from saved") != null)
         tap("Saved"); shot("44-saved-short")
         tap(size.x / 2, await("Remove from saved")!!.box.centerY())
-        check("and opens upright from there", await("Back to saved") != null && soon { video().let { it.plays() && it.optInt("seen") == 360 } }); shot("45-saved-short-open")
+        check("and opens upright from there, with nothing over it", await("Back to saved")?.let { it.box.top > size.y * .8 } == true && soon { video().let { it.plays() && it.optInt("seen") == 360 } }); shot("45-saved-short-open")
         back()
 
         tap("Sources"); shot("46-folders")
