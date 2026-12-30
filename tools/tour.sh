@@ -3,6 +3,8 @@
 # Everything is copied out as it happens and nothing waits for ever, because the emulator itself sometimes crashes.
 mkdir -p shots
 adb() { timeout "${T:-60}" "$(which adb)" "$@"; }
+# Pop-ups about the emulator's own slow apps would cover this one.
+adb shell settings put global hide_error_dialogs 1
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb logcat -c
@@ -34,5 +36,6 @@ adb shell am force-stop com.prajwal.skylark
 adb shell am start -W -n com.prajwal.skylark/.MainActivity
 sleep 30; picture 34-reopened
 adb shell pidof com.prajwal.skylark || exit 1
+! grep "ANR in com.prajwal" shots/log.txt shots/release-log.txt || exit 1
 ! grep -q "FATAL EXCEPTION" shots/release-log.txt || exit 1
 grep -q "^OK (" shots/result.txt

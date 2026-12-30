@@ -185,7 +185,7 @@ fun PostPage(story: Story, reel: Reel, modifier: Modifier = Modifier) {
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = .78f), maxLines = 9, overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (story.also.isNotEmpty()) AlsoIn(story, reel.actions)
+                    if (story.outlets.size > 1) AlsoIn(story, reel.actions)
                     if (post.hasArticle) ReadHandle(post, reel)
                 }
                 Rail(post, video != null, reel)
@@ -329,7 +329,7 @@ private fun ColumnScope.AlsoIn(story: Story, actions: PostActions) = Row(
     Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     Text("Also in", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .66f))
-    story.also.forEach { p ->
+    story.outlets.drop(1).forEach { p ->
         Row(
             Modifier.height(40.dp).press("Read it there") { if (p.sourceId == "hn") actions.comments(p) else actions.read(p) }.frost().padding(start = 7.dp, end = 13.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
