@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,10 +29,15 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.res.painterResource
@@ -41,6 +47,8 @@ import com.prajwal.skylark.R
 import com.prajwal.skylark.data.FeedItem
 import com.prajwal.skylark.data.Post
 import com.prajwal.skylark.data.Topic
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Home comes first, then each topic. */
 val feeds: List<Topic?> = listOf(null) + Topic.entries
@@ -59,13 +67,32 @@ val Topic?.icon get() = when (this) {
     Topic.FILM -> R.drawable.ic_topic_film
 }
 
-/** Where each feed has got to, so that the bar can send one back to its start. */
+/** Where each feed has got to, so that the bar can send one back to its start and the player can move with it. */
+@OptIn(ExperimentalMaterial3Api::class)
 class FeedPlaces(val topics: PagerState) {
     internal val posts = mutableStateMapOf<Int, PagerState>()
+    internal val pulls = mutableStateMapOf<Int, PullToRefreshState>()
 
-    /** The feed on screen just now. */
+    /** The feed on screen just now, and how far it has been pulled down. */
     val here get() = posts[topics.currentPage]
+    val pull get() = pulls[topics.currentPage]
+
+    /** A pulled feed stays down for a moment, to show that it was understood. */
+    var held by mutableStateOf(false); private set
+
+    suspend fun hold() { held = true; delay(650); held = false }
 }
+
+/** What letting go of a feed that was pulled down far enough does. */
+@Composable
+fun FeedPlaces.onPulled(refresh: () -> Unit): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val now by rememberUpdatedState(refresh)
+    return remember(this) { { scope.launch { hold() }; now() } }
+}
+
+/** How far down a pulled page goes, which leaves room above it for the sign that it was understood. */
+private val PULL = 84.dp
 
 @Composable
 fun rememberFeedPlaces(): FeedPlaces {
@@ -90,27 +117,30 @@ fun FeedScreen(
     val normal = LocalViewConfiguration.current
 
     CompositionLocalProvider(LocalViewConfiguration provides firmTouch()) {
-        HorizontalPager(topics, Modifier.fillMaxSize(), key = { it }) { page ->
+        HorizontalPager(topics, Modifier.fillMaxSize(), key = { it }) { number ->
             CompositionLocalProvider(LocalViewConfiguration provides normal) {
-                val topic = feeds[page]
+                val topic = feeds[number]
                 val items = state.feeds?.get(topic)
                 val empty = items.orEmpty().none { it is FeedItem.Entry }
                 val shown by rememberUpdatedState(if (empty) emptyList() else items.orEmpty())
                 // A new edition starts every topic from the top, including ones not on screen just now.
                 val posts = key(state.edition) { rememberPagerState { shown.size.coerceAtLeast(1) } }
-                SideEffect { places.posts[page] = posts }
                 val pull = rememberPullToRefreshState()
+                SideEffect { places.posts[number] = posts; places.pulls[number] = pull }
+                val density = LocalDensity.current
+                val down = remember(pull, density) { { with(density) { pull.distanceFraction * PULL.toPx() } } }
                 PullToRefreshBox(
-                    state.pulled, onRefresh, Modifier.fillMaxSize(), pull,
+                    places.held, places.onPulled(onRefresh), Modifier.fillMaxSize(), pull,
                     indicator = {
-                        PullToRefreshDefaults.Indicator(pull, state.pulled, Modifier.align(Alignment.TopCenter).padding(top = reel.room.calculateTopPadding()), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, color = MaterialTheme.colorScheme.primary)
+                        PullToRefreshDefaults.Indicator(pull, places.held, Modifier.align(Alignment.TopCenter).padding(top = reel.room.calculateTopPadding() - 10.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, color = MaterialTheme.colorScheme.primary)
                     },
                 ) {
-                    if (empty) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { Box(Modifier.fillScreen()) { Waiting(state, reel.room, onSources) } }
+                    val page = Modifier.fillMaxSize().graphicsLayer { translationY = down() }
+                    if (empty) Column(page.verticalScroll(rememberScrollState())) { Box(Modifier.fillScreen()) { Waiting(state, reel.room, onSources) } }
                     else PostPager(
-                        shown, posts, active && topics.settledPage == page && !topics.isScrollInProgress || active && topics.currentPage == page && reel.stage.postId != null, reel,
-                        sideways = { (page - topics.currentPage - topics.currentPageOffsetFraction) * topics.layoutInfo.pageSize },
-                        onSeen = { onSeen(topic, it) }, onNearEnd = { onNearEnd(topic) }, onLook = onLook,
+                        shown, posts, active && topics.settledPage == number && !topics.isScrollInProgress || active && topics.currentPage == number && reel.stage.postId != null, reel, page,
+                        sideways = { (number - topics.currentPage - topics.currentPageOffsetFraction) * topics.layoutInfo.pageSize },
+                        down = down, onSeen = { onSeen(topic, it) }, onNearEnd = { onNearEnd(topic) }, onLook = onLook,
                     ) { CaughtUp(topic, reel.room) }
                 }
             }
@@ -121,7 +151,7 @@ fun FeedScreen(
 /** As tall as the screen, inside something that scrolls, so that it can be pulled down. */
 @Composable
 private fun Modifier.fillScreen(): Modifier {
-    val height = with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toDp() }
+    val height = with(LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toDp() }
     return this.then(Modifier.height(height))
 }
 

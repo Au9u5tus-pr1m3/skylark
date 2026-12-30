@@ -55,6 +55,9 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     /** How far down each feed its reader has been. */
     private val reached = HashMap<Topic?, Int>()
 
+    /** How far down they were when a refresh was last asked for. */
+    private var askedAt: Map<Topic?, Int> = emptyMap()
+
     /** The feeds as they were before the last source was hidden, for changing one's mind. */
     private var beforeHiding: Map<Topic?, List<FeedItem>>? = null
     private var lastRefresh = 0L
@@ -77,7 +80,10 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         if (lastRefresh != 0L && System.currentTimeMillis() - lastRefresh > STALE) viewModelScope.launch { refresh(byHand = false) }
     }
 
-    fun pullToRefresh() { viewModelScope.launch { refresh(byHand = true) } }
+    fun pullToRefresh() {
+        askedAt = reached.toMap()
+        viewModelScope.launch { refresh(byHand = true) }
+    }
 
     fun showWaiting() { viewModelScope.launch { show(repo.snapshot()) } }
 
@@ -88,7 +94,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         val result = repo.refresh(byHand)
         lastRefresh = System.currentTimeMillis()
         val snap = repo.snapshot()
-        val asked = _state.value.pulled
+        // Someone who has swiped on in the meantime is not sent back to the top.
+        val asked = _state.value.pulled && reached.all { (feed, i) -> i <= (askedAt[feed] ?: 0) }
         _state.update { it.copy(refreshing = false, pulled = false, offline = result.tried > 0 && result.failed == result.tried) }
         val current = _state.value.feeds?.get(null).orEmpty()
         if (asked || current.none { it.isNews }) return show(snap)

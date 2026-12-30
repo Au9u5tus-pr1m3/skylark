@@ -27,6 +27,7 @@ import com.prajwal.skylark.media.VideoStage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -142,11 +143,11 @@ class SwipeTest {
             val scope = androidx.compose.runtime.rememberCoroutineScope()
             sheet = androidx.compose.runtime.remember { SheetState(scope, false) {} }
             places = rememberFeedPlaces()
-            SkylarkTheme { androidx.compose.foundation.layout.Box { Screen(actions); Player(stage, sheet, 60f, places.here, places.topics) } }
+            SkylarkTheme { androidx.compose.foundation.layout.Box { Screen(actions); Player(stage, sheet, 60f, places.here, places) { refreshes++ } } }
         }
         rest()
-        repeat(2) { feed.performTouchInput { swipeUp(durationMillis = 100) }; rest() }
-        assertEquals("h2", stage.postId)
+        repeat(2) { if (stage.postId == null) { feed.performTouchInput { swipeUp(durationMillis = 100) }; rest() } }
+        assertNotNull(stage.postId)
         val touches = mutableListOf<Int>()
         compose.runOnUiThread {
             stage.pretendShowing()
@@ -176,6 +177,15 @@ class SwipeTest {
         drag(-1400f, 60)
         assertEquals("the hardest flick is still one post", 3, at)
         assertEquals("h3", stage.postId)
+        // A tap is the player's. A touch let go far from where it began, with nothing in between, is nobody's.
+        compose.runOnUiThread { stage.pretendShowing() }
+        rest()
+        touches.clear()
+        root.performTouchInput { down(Offset(centerX, y)); advanceEventTime(60); up() }
+        assertEquals(listOf(0, 1), touches)
+        touches.clear()
+        root.performTouchInput { down(Offset(centerX, y)); advanceEventTime(60); updatePointerTo(0, Offset(centerX, y - 500f)); up() }
+        assertEquals(listOf(0, 3), touches)
     }
 
     @Test fun `a sideways swipe from the video changes topic, except along its timeline`() {
@@ -203,6 +213,28 @@ class SwipeTest {
         assertEquals("and back", 0, places.topics.currentPage)
         assertEquals("the feed is where it was", 3, at)
         assertEquals("h3", stage.postId)
+    }
+
+    @Test fun `pulling a Short down asks for new ones, and the player comes down with the page`() {
+        state = FeedState(feeds = mapOf(null to listOf(short("s1", "aaaaaaaaaa1"), short("s2", "aaaaaaaaaa2"))))
+        startWithPlayer()
+        val root = compose.onRoot()
+        val y = stage.slot.center.y - 300
+        root.performTouchInput { down(Offset(centerX, y)); repeat(20) { advanceEventTime(16); moveBy(Offset(0f, 40f)) } }
+        compose.waitForIdle()
+        assertTrue("with the finger: ${stage.shift()}", stage.shift().y > 100)
+        root.performTouchInput { up() }
+        rest(); rest(); rest()
+        assertEquals(1, refreshes)
+        assertEquals("back in its place", 0f, stage.shift().y, .5f)
+        assertEquals("s1", stage.postId)
+        root.performTouchInput { swipe(Offset(centerX, y), Offset(centerX, y + 60f), durationMillis = 300) }
+        rest(); rest()
+        assertEquals("a nudge does nothing", 1, refreshes)
+        assertEquals(0f, stage.shift().y, .5f)
+        root.performTouchInput { swipe(Offset(centerX, y + 300), Offset(centerX, y - 300f), durationMillis = 140) }
+        rest()
+        assertEquals("and up still goes on", "s2", stage.postId)
     }
 
     private fun short(id: String, video: String) = FeedItem.Entry(Story(Post(

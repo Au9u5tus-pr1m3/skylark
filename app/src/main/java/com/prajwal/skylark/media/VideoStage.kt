@@ -354,6 +354,8 @@ private class SwipeThrough(context: Context) : FrameLayout(context) {
                 decided = true
                 if (y > height - timeline && abs(event.x - x) > abs(event.y - y)) super.requestDisallowInterceptTouchEvent(true)
             }
+            // A page takes any touch it saw no movement in for a tap, even one that was let go somewhere else.
+            MotionEvent.ACTION_UP -> if (!decided && hypot(event.x - x, event.y - y) > enough) event.action = MotionEvent.ACTION_CANCEL
         }
         return super.dispatchTouchEvent(event)
     }

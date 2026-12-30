@@ -81,6 +81,8 @@ fun PostPager(
     items: List<FeedItem>, pager: PagerState, active: Boolean, reel: Reel, modifier: Modifier = Modifier,
     /** How far the whole feed has been pushed sideways, as when changing topic. */
     sideways: () -> Float = { 0f },
+    /** How far it has been pulled down from the top. */
+    down: () -> Float = { 0f },
     onSeen: (List<FeedItem>) -> Unit = {}, onNearEnd: () -> Unit = {}, onLook: (List<Post>) -> Unit = {},
     other: @Composable (FeedItem) -> Unit = {},
 ) {
@@ -92,7 +94,7 @@ fun PostPager(
     if (active) {
         LaunchedEffect(pager, stage) {
             val index by derivedStateOf { current.indexOfFirst { it.key == stage.postId } }
-            stage.shift = { Offset(sideways(), (index - pager.currentPage - pager.currentPageOffsetFraction) * pager.layoutInfo.pageSize) }
+            stage.shift = { Offset(sideways(), (index - pager.currentPage - pager.currentPageOffsetFraction) * pager.layoutInfo.pageSize + down()) }
             snapshotFlow { postAt(pager.settledPage)?.let { p -> Triple(p.id, now.videoIn(p), p.isShort) } }.distinctUntilChanged().collectLatest { here ->
                 if (here?.first != stage.postId) stage.stop()
                 val video = here?.second ?: return@collectLatest

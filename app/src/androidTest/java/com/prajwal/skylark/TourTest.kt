@@ -177,7 +177,7 @@ class TourTest {
         }
         // Flick after flick, as anyone would.
         val steps = (0..9).map { n -> val from = place(); swipe(.5, middle + .1, .54, middle - .15, 90 + 12 * n, 500); soon(6) { place() == from + 1 }; place() - from }
-        check("ten flicks, ten Shorts: $steps", steps.all { it == 1 })
+        check("ten flicks, ten Shorts: $steps", steps.all { it == 1 } && !full())
         swipe(.5, middle - .15, .48, middle + .2, 150)
         check("and down goes back", soon { place() == 11 && video().plays() }); shot("41-short-again")
 
@@ -206,6 +206,16 @@ class TourTest {
 
         tap("Sources"); shot("46-folders")
         check("the Shorts channels are in folders", tap("Space") && await("Astrum") != null); shot("47-folder-open")
+
+        // Back at the first Short, a pull anywhere on it asks for new ones.
+        tap("Home"); tap("Topics…"); tap("Shorts"); tap("Home")
+        check("the bar's Home goes back to the first", soon { place() == 0 && video().plays() })
+        val edition = vm.state.value.edition
+        swipe(.5, middle - .2, .5, middle + .2, 450, 0)
+        check("pulling a Short down asks for new ones", soon(5) { vm.state.value.pulled }); shot("48-pulled", 0)
+        check("and they arrive", soon(60) { vm.state.value.run { !pulled && this.edition > edition } })
+        check("the first one plays, back in its place", soon { place() == 0 && video().plays() } && player()?.let { w -> onMain { w.getLocationOnScreen(p) }; p[1] < size.y / 12 } == true)
+        shot("49-new-edition")
         assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
     }
 }

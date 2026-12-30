@@ -73,16 +73,18 @@ fun tap(words: String, wait: Long = 1000): Boolean = await(words)?.let { tap(it.
  */
 fun swipe(x1: Double, y1: Double, x2: Double, y2: Double, ms: Int = 420, wait: Long = 1500) {
     val start = SystemClock.uptimeMillis()
-    fun send(action: Int, at: Long) {
-        val part = ((at - start).toDouble() / ms).coerceAtMost(1.0)
-        val e = MotionEvent.obtain(start, at, action, (size.x * (x1 + (x2 - x1) * part)).toFloat(), (size.y * (y1 + (y2 - y1) * part)).toFloat(), 0)
+    // Each touch carries the moment it was made, so one that is sent late still tells the truth about the finger.
+    fun send(action: Int, after: Int) {
+        while (SystemClock.uptimeMillis() < start + after) Thread.sleep(1)
+        val part = after.toDouble() / ms
+        val e = MotionEvent.obtain(start, start + after, action, (size.x * (x1 + (x2 - x1) * part)).toFloat(), (size.y * (y1 + (y2 - y1) * part)).toFloat(), 0)
         e.source = InputDevice.SOURCE_TOUCHSCREEN
         ui.uiAutomation.injectInputEvent(e, false)
         e.recycle()
     }
-    send(MotionEvent.ACTION_DOWN, start)
-    while (true) { Thread.sleep(8); val now = SystemClock.uptimeMillis(); if (now >= start + ms) break; send(MotionEvent.ACTION_MOVE, now) }
-    send(MotionEvent.ACTION_UP, SystemClock.uptimeMillis())
+    send(MotionEvent.ACTION_DOWN, 0)
+    for (after in 8 until ms step 8) send(MotionEvent.ACTION_MOVE, after)
+    send(MotionEvent.ACTION_UP, ms)
     Thread.sleep(wait)
 }
 

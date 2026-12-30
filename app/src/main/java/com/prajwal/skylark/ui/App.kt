@@ -43,8 +43,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -210,7 +213,7 @@ fun App(vm: FeedViewModel) {
             val withVideo = stage.postId != null && stage.problem == null
             val rest by animateFloatAsState(if (withVideo) dock + stage.slot.height else dock + with(density) { 8.dp.toPx() }, spring(dampingRatio = 1f, stiffness = 300f), label = "rest")
             SideEffect { sheet.travel = tall - rest }
-            Player(stage, sheet, dock, shelf?.pager ?: places.here.takeIf { place == Place.HOME }, places.topics.takeIf { shelf == null && place == Place.HOME })
+            Player(stage, sheet, dock, shelf?.pager ?: places.here.takeIf { place == Place.HOME }, places.takeIf { shelf == null && place == Place.HOME }, vm::pullToRefresh)
 
             // ---- what floats
             val away = Modifier.graphicsLayer { alpha = 1f - sheet.progress; translationY = sheet.progress * 170.dp.toPx() }
@@ -228,7 +231,11 @@ fun App(vm: FeedViewModel) {
                     Modifier.align(Alignment.BottomCenter).padding(bottom = under).then(away),
                 ) {
                     when (place) {
-                        Place.HOME -> GlassButton(topic.icon, "Topics. Showing ${topic.title}", size = BarHeight, tint = topic?.tint ?: MaterialTheme.colorScheme.primary) { menu = !menu }
+                        Place.HOME -> Box {
+                            val tint = topic?.tint ?: MaterialTheme.colorScheme.primary
+                            GlassButton(topic.icon, "Topics. Showing ${topic.title}", size = BarHeight, tint = tint) { menu = !menu }
+                            if (state.pulled) CircularProgressIndicator(Modifier.matchParentSize().padding(2.dp), color = tint, strokeWidth = 2.5.dp, trackColor = Color.Transparent)
+                        }
                         Place.SAVED -> if (shelf != null) GlassButton(R.drawable.ic_back, "Back to saved", size = BarHeight) { stage.stop(); shelf = null } else GlassButton(R.drawable.ic_search, "Search saved posts", size = BarHeight) { searches++ }
                         Place.SOURCES -> GlassButton(R.drawable.ic_add, "Add source", size = BarHeight) { adding = true }
                     }
@@ -264,15 +271,20 @@ fun App(vm: FeedViewModel) {
     }
 }
 
-/** The one player, lined up with the post it belongs to, or parked at the top while that post's article is open. */
+/**
+ * The one player, lined up with the post it belongs to, or parked at the top while that post's article is open.
+ *
+ * @param places the feeds it is over, if any. Whatever a finger can do to a feed, it can do from here.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun Player(stage: VideoStage, sheet: SheetState, dock: Float, pager: PagerState?, topics: PagerState? = null) {
+internal fun Player(stage: VideoStage, sheet: SheetState, dock: Float, pager: PagerState?, places: FeedPlaces? = null, onRefresh: () -> Unit = {}) {
     if (stage.fullScreen.active) BackHandler { stage.fullScreen.exit() }
     val frame = stage.frame ?: return
     val docked by remember(sheet) { derivedStateOf { sheet.up } }
     val follow = when {
         docked -> Modifier.draggable(rememberDraggableState { sheet.drag(it) }, Orientation.Vertical, onDragStopped = { sheet.settle(it) })
-        pager != null -> Modifier.movesFeed(pager)
+        pager != null -> (places?.pull?.let { Modifier.pullToRefresh(places.held, it, onRefresh = places.onPulled(onRefresh)) } ?: Modifier).movesFeed(pager)
         else -> Modifier
     }
     val slot = stage.slot
@@ -285,7 +297,7 @@ internal fun Player(stage: VideoStage, sheet: SheetState, dock: Float, pager: Pa
                 else lerp(slot.topLeft + stage.shift(), Offset(slot.left, dock), sheet.progress).round()
             }
             .then(with(LocalDensity.current) { Modifier.size(slot.width.toDp().coerceAtLeast(1.dp), slot.height.toDp().coerceAtLeast(1.dp)) })
-            .then(if (topics != null && !docked) Modifier.movesFeed(topics, Orientation.Horizontal) else Modifier),
+            .then(if (places != null && !docked) Modifier.movesFeed(places.topics, Orientation.Horizontal) else Modifier),
     ) { CompositionLocalProvider(LocalViewConfiguration provides normal) { Box(Modifier.fillMaxSize().then(follow)) { key(frame) { AndroidView({ frame }, Modifier.fillMaxSize()) } } } } }
 }
 

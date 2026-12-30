@@ -124,6 +124,29 @@ class FeedViewModelTest {
         assertEquals(8 - 1, vm.feed(null).count { it.isNews })
     }
 
+    @Test fun `a pull starts the feed afresh, unless its reader has moved on by the time it is done`() {
+        val vm = open()
+        vm.seen(null, vm.feed(null).take(1))
+        app.stories = 9
+        var edition = vm.state.value.edition
+        vm.pullToRefresh()
+        assertTrue(vm.state.value.pulled)
+        await("the new edition") { vm.state.value.run { !pulled && this.edition > edition } }
+        assertTrue("the newest story leads", (vm.feed(null)[0] as FeedItem.Entry).story.lead.title.startsWith("Entirely9x"))
+
+        app.stories = 10
+        edition = vm.state.value.edition
+        vm.seen(null, vm.feed(null).take(1))
+        vm.pullToRefresh()
+        vm.seen(null, vm.feed(null).drop(3).take(1))
+        val at = vm.feed(null).take(6)
+        await("the refresh") { !vm.state.value.pulled }
+        settle()
+        assertEquals("still the same edition", edition, vm.state.value.edition)
+        assertEquals(at.keys(), vm.feed(null).take(6).keys())
+        assertEquals("with the new story waiting", 1, vm.state.value.waiting)
+    }
+
     @Test fun `hiding a channel can be undone exactly, and a whole subject can be switched off`() {
         val vm = open()
         val before = vm.feed(null).keys()
