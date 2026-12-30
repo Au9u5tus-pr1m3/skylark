@@ -79,9 +79,6 @@ class VideoStage(private val context: Context, activity: Activity?) {
     var shift by mutableStateOf<() -> Offset>({ Offset.Zero })
 
     internal var frame by mutableStateOf<View?>(null); private set
-
-    /** Swapped in tests for a page that needs no internet. */
-    internal var page: (String, Boolean) -> String = ::playerPage
     internal val fullScreen = FullScreen(activity)
 
     internal var web: WebView? = null; private set
@@ -271,6 +268,11 @@ class VideoStage(private val context: Context, activity: Activity?) {
 
     private fun openWebLink(uri: Uri) {
         if (uri.scheme == "https" || uri.scheme == "http") context.openOutside(uri)
+    }
+
+    internal companion object {
+        /** Swapped in tests, as YouTube won't play on test machines. */
+        var page: (String, Boolean) -> String = ::playerPage
     }
 }
 

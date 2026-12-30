@@ -1,0 +1,198 @@
+package com.prajwal.skylark.ui
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
+import coil3.serviceLoaderEnabled
+import com.prajwal.skylark.data.FeedItem
+import com.prajwal.skylark.data.Post
+import com.prajwal.skylark.data.Story
+import com.prajwal.skylark.data.Topic
+import com.prajwal.skylark.media.VideoStage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** How the feed answers a thumb. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = android.app.Application::class, qualifiers = "w411dp-h914dp-xxhdpi")
+class SwipeTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun post(id: String, title: String, topic: Topic = Topic.TECH, video: String? = null) = Post(
+        id = id, sourceId = "s", sourceName = "A source", topic = topic, title = title, excerpt = "What it says.",
+        url = "https://example.com/$id", videoId = video, publishedAt = System.currentTimeMillis(), fetchedAt = 0,
+    )
+
+    private val home = (0..9).map { FeedItem.Entry(Story(post("h$it", "Home story $it", video = if (it == 2 || it == 3) "aaaaaaaaaa$it" else null))) }
+    private val tech = (0..5).map { FeedItem.Entry(Story(post("t$it", "Only tech $it", video = if (it == 0) "bbbbbbbbbbb" else null))) }
+    private var state by mutableStateOf(FeedState(feeds = mapOf(null to home, Topic.TECH to tech)))
+    private val stage by lazy { VideoStage(compose.activity, compose.activity) }
+    private lateinit var sheet: SheetState
+    private lateinit var places: FeedPlaces
+    private val seen = mutableListOf<String>()
+    private var opened: String? = null
+    private var lifted: String? = null
+    private var closed = 0
+    private var refreshes = 0
+
+    @OptIn(coil3.annotation.DelicateCoilApi::class)
+    @Before fun noInternet() = coil3.SingletonImageLoader.setUnsafe(coil3.ImageLoader.Builder(compose.activity).serviceLoaderEnabled(false).build())
+
+    private fun start() {
+        val actions = PostActions({ lifted = it.id }, { opened = it.id }, {}, {}, {}, {}, {}, {}, {})
+        compose.setContent {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            sheet = androidx.compose.runtime.remember { SheetState(scope, false) { closed++ }.apply { travel = 2000f } }
+            places = rememberFeedPlaces()
+            SkylarkTheme { Screen(actions) }
+        }
+        compose.waitForIdle()
+    }
+
+    @Composable
+    private fun Screen(actions: PostActions) = FeedScreen(
+        state, places, true, Reel(stage, sheet, actions, emptySet(), null, emptyMap(), PaddingValues(top = 40.dp, bottom = 100.dp)),
+        { refreshes++ }, { items -> seen += items.map { it.key } }, {}, {}, {},
+    )
+
+    private val at get() = places.here!!.currentPage
+    private val handle get() = compose.onAllNodesWithText("Read article")[0]
+    private val feed get() = compose.onNodeWithTag("feed")
+    private fun rest() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(500); compose.waitForIdle() }
+
+    @Test fun `one swipe is one post, however hard the flick`() {
+        start()
+        feed.performTouchInput { swipe(Offset(centerX, height * .75f), Offset(centerX, height * .02f), durationMillis = 45) }
+        rest()
+        assertEquals(1, at)
+        feed.performTouchInput { swipe(Offset(centerX, height * .6f), Offset(centerX, height * .5f), durationMillis = 60) }
+        rest()
+        assertEquals("a short flick is enough", 2, at)
+        feed.performTouchInput { swipe(Offset(centerX, height * .6f), Offset(centerX, height * .54f), durationMillis = 900) }
+        rest()
+        assertEquals("a small slow drag falls back", 2, at)
+        feed.performTouchInput { swipeDown(durationMillis = 80) }
+        rest()
+        assertEquals(1, at)
+    }
+
+    @Test fun `a thumb's curved swipe stays in the feed, a sideways one changes topic`() {
+        start()
+        feed.performTouchInput { swipe(Offset(width * .8f, height * .8f), Offset(width * .5f, height * .4f), durationMillis = 160) }
+        rest()
+        assertEquals(0, places.topics.currentPage)
+        assertEquals(1, at)
+        feed.performTouchInput { swipe(Offset(width * .9f, height * .5f), Offset(width * .15f, height * .47f), durationMillis = 160) }
+        rest()
+        assertEquals(1, places.topics.currentPage)
+        compose.onAllNodesWithText("Only tech 0")[0].assertExists()
+    }
+
+    @Test fun `a video starts by itself when its post comes to rest, and stops on the next`() {
+        start()
+        rest()
+        assertNull(stage.postId)
+        repeat(2) { feed.performTouchInput { swipeUp(durationMillis = 100) }; rest() }
+        assertEquals("h2", stage.postId)
+        feed.performTouchInput { swipeUp(durationMillis = 100) }
+        rest()
+        assertEquals("the next one takes over", "h3", stage.postId)
+        feed.performTouchInput { swipeUp(durationMillis = 100) }
+        rest()
+        assertNull(stage.postId)
+        // And the same when the topic changes.
+        feed.performTouchInput { swipe(Offset(width * .9f, height * .5f), Offset(width * .1f, height * .5f), durationMillis = 160) }
+        rest()
+        assertEquals("t0", stage.postId)
+        feed.performTouchInput { swipe(Offset(width * .1f, height * .5f), Offset(width * .9f, height * .5f), durationMillis = 160) }
+        rest()
+        assertNull(stage.postId)
+    }
+
+    @Test fun `flicking past does not count as seen`() {
+        compose.mainClock.autoAdvance = false
+        val actions = PostActions({}, {}, {}, {}, {}, {}, {}, {}, {})
+        compose.setContent {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            sheet = androidx.compose.runtime.remember { SheetState(scope, false) {} }
+            places = rememberFeedPlaces()
+            SkylarkTheme { Screen(actions) }
+        }
+        compose.mainClock.advanceTimeBy(400)
+        assertTrue(seen.isEmpty())
+        compose.mainClock.advanceTimeBy(700)
+        assertEquals(listOf(home[0].key), seen)
+    }
+
+    @Test fun `the article opens with a tap or a slide, and a small nudge falls back`() {
+        start()
+        handle.performClick()
+        assertEquals("h0", opened)
+        assertEquals(0f, sheet.progress)
+        handle.performTouchInput { swipe(center, center - Offset(0f, 260f), durationMillis = 1500) }
+        rest()
+        assertEquals("h0", lifted)
+        assertEquals("fell back", 0f, sheet.progress)
+        assertEquals(1, closed)
+        handle.performTouchInput { swipe(center, center - Offset(0f, 700f), durationMillis = 1500) }
+        rest()
+        assertEquals("open", 1f, sheet.progress)
+        assertEquals("the feed stayed put", 0, at)
+        // From open, a fifth of the way down is enough to put it away.
+        compose.runOnUiThread { sheet.drag(450f); sheet.settle(0f) }
+        rest()
+        assertEquals(0f, sheet.progress)
+    }
+
+    @Test fun `pulling down on the first post asks for news`() {
+        start()
+        feed.performTouchInput { swipe(Offset(centerX, height * .2f), Offset(centerX, height * .8f), durationMillis = 400) }
+        rest()
+        assertEquals(1, refreshes)
+        assertEquals(0, at)
+    }
+
+    @Test fun `a new edition starts from the top`() {
+        start()
+        repeat(3) { feed.performTouchInput { swipeUp(durationMillis = 100) }; rest() }
+        assertEquals(3, at)
+        state = state.copy(edition = state.edition + 1)
+        rest()
+        assertEquals(0, at)
+    }
+
+    @Test fun `hiding a source keeps the reader on a page that exists`() {
+        start()
+        repeat(9) { feed.performTouchInput { swipeUp(durationMillis = 100) }; rest() }
+        assertEquals(9, at)
+        state = state.copy(feeds = mapOf(null to home.take(4), Topic.TECH to tech))
+        rest()
+        assertEquals(3, at)
+        state = state.copy(feeds = mapOf(null to emptyList(), Topic.TECH to tech))
+        rest()
+        compose.onNodeWithText("Nothing here right now").assertExists()
+    }
+}
