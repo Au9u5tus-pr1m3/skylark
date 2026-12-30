@@ -46,7 +46,7 @@ fun screen(): List<Item> {
     }
     walk(ui.uiAutomation.rootInActiveWindow)
     // Something else on a slow machine has stopped answering, and Android says so on top of everything.
-    val closeIt = out.firstOrNull { it.words == "Close app" } ?: return out
+    val closeIt = out.firstOrNull { it.words == "Close app" || it.words == "Got it" } ?: return out
     shell("input tap ${closeIt.box.centerX()} ${closeIt.box.centerY()}")
     Thread.sleep(1200)
     return screen()

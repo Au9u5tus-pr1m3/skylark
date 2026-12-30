@@ -5,6 +5,8 @@ mkdir -p shots
 adb() { timeout "${T:-60}" "$(which adb)" "$@"; }
 # Pop-ups about the emulator's own slow apps would cover this one.
 adb shell settings put global hide_error_dialogs 1
+# Android explains full screen the first time any app uses it, over the top of everything.
+adb shell settings put secure immersive_mode_confirmations confirmed
 # The same screen in fewer pixels, which this machine has to draw without a graphics chip.
 adb shell wm size 720x1600; adb shell wm density 280
 adb shell 'echo "_ --disable-gpu-rasterization --disable-accelerated-2d-canvas" > /data/local/tmp/webview-command-line'
