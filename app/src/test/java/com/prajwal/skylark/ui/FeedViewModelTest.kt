@@ -244,6 +244,20 @@ class FeedViewModelTest {
         assertEquals(everything, about())
     }
 
+    @Test fun `channels that come with an update fill their subject by themselves`() {
+        // Everything was checked an hour ago, by a version that had no comedy yet.
+        val comedy = Shorts.sources.filter { Shorts.subjectOf(it.id) == Subject.COMEDY }
+        app.time -= 3_600_000L
+        runBlocking { app.repository.seed(); app.repository.refresh(); comedy.forEach { app.repository.removeSource(it) } }
+        app.time += 3_600_000L
+        app.asked.clear()
+        val vm = FeedViewModel(app).also { model = it }
+        await("the last feed") { vm.state.value.feeds != null }
+        vm.chooseShorts(Subject.COMEDY)
+        await("comedy") { vm.state.value.subject == Subject.COMEDY && vm.feed(Topic.SHORTS).size == comedy.size * 2 }
+        assertEquals("and only those were fetched", comedy.size, app.asked.count { "UUSH" in it })
+    }
+
     @Test fun `Shorts are checked less often than news`() = runBlocking {
         val repo = app.repository
         repo.seed()

@@ -48,7 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -167,11 +167,8 @@ private fun AddSheet(have: Set<String>, onFind: suspend (String) -> Candidate, o
     var topic by rememberSaveable { mutableStateOf(Topic.LEARN) }
     var subject by rememberSaveable { mutableStateOf(Subject.YOURS) }
     val scope = rememberCoroutineScope()
-    val keyboard = LocalSoftwareKeyboardController.current
     fun find() {
         if (busy || link.isBlank()) return
-        // What is found needs the room.
-        keyboard?.hide()
         busy = true; error = null; found = null
         scope.launch {
             runCatching { onFind(link) }.onSuccess {
@@ -184,16 +181,19 @@ private fun AddSheet(have: Set<String>, onFind: suspend (String) -> Candidate, o
         }
     }
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        // The sheet is a window of its own, with a keyboard of its own. That makes room for what is found.
+        val focus = LocalFocusManager.current
+        val search = { focus.clearFocus(); find() }
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Add source", style = MaterialTheme.typography.titleLarge)
             OutlinedTextField(
                 link, { link = it; found = null; error = null }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(18.dp),
                 label = { Text("Channel name or link") }, isError = error != null,
                 supportingText = { Text(error ?: "A YouTube channel’s name, or a link to a channel, website or feed") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { find() }),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search() }),
             )
             val c = found
-            if (c == null) Button({ find() }, Modifier.fillMaxWidth(), enabled = !busy && link.isNotBlank()) {
+            if (c == null) Button(search, Modifier.fillMaxWidth(), enabled = !busy && link.isNotBlank()) {
                 if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Find")
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {

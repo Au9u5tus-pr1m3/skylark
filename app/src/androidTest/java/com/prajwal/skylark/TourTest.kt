@@ -230,8 +230,10 @@ class TourTest {
         check("comedy", tap("Comedy") && await("Topics. Showing Shorts: Comedy") != null && about() == setOf(Subject.COMEDY) && soon { place() == 0 && video().plays() }); shot("41-comedy")
         // The rest of the row is a swipe away.
         val row = find("Comedy")!!.box.centerY().toDouble() / size.y
+        swipe(.5, row, .52, row - .3, 160)
+        check("a swipe up that starts on the row is for the feed", soon { place() == 1 && video().plays() } && find("Topics. Showing Shorts: Comedy") != null)
         repeat(4) { if (find("Money") == null) swipe(.8, row, .2, row, 300) }; shot("41-row-scrolled")
-        check("the row scrolls, and the feed doesn't mind", find("Topics. Showing Shorts: Comedy") != null && place() == 0 && find("Money") != null)
+        check("the row scrolls, and the feed doesn't mind", find("Topics. Showing Shorts: Comedy") != null && place() == 1 && find("Money") != null)
         repeat(4) { if (find("All") == null) swipe(.2, row, .9, row, 300) }
         check("and all of them again", tap("All") && await("Topics. Showing Shorts") != null && about().size > 9 && soon { place() == 0 && video().plays() })
         repeat(3) { val from = place(); swipe(.5, middle, .52, middle - .3, 160); soon { place() == from + 1 && video().plays() } }

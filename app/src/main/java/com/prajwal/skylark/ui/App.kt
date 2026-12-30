@@ -248,7 +248,7 @@ fun App(vm: FeedViewModel) {
                 AnimatedVisibility(
                     strip, Modifier.align(Alignment.BottomCenter).padding(bottom = under + BarHeight + 8.dp + lift).then(away),
                     enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut(),
-                ) { SubjectStrip(subjects, state.subject, stripScroll, { if (it != state.subject) stage.stop(); vm.chooseShorts(it) }) }
+                ) { SubjectStrip(subjects, state.subject, stripScroll, { if (it != state.subject) stage.stop(); vm.chooseShorts(it) }, feed = places.here) }
                 AnimatedVisibility(
                     concert != null, Modifier.align(Alignment.BottomCenter).padding(bottom = under + BarHeight + 10.dp).then(away),
                     enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),

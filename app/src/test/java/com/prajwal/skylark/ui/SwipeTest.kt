@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -209,6 +210,42 @@ class SwipeTest {
         drag(stage.slot.center.y, 50f, 32)
         assertEquals("down", 2, at)
         assertEquals("h2", stage.postId)
+    }
+
+    @Test fun `a swipe that starts on the row of subjects moves the feed, or the row, or picks one`() {
+        val picked = mutableListOf<com.prajwal.skylark.data.Subject?>()
+        lateinit var row: androidx.compose.foundation.ScrollState
+        val actions = PostActions({}, {}, {}, {}, {}, {}, {}, {}, {})
+        compose.setContent {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            sheet = androidx.compose.runtime.remember { SheetState(scope, false) {} }
+            places = rememberFeedPlaces()
+            row = androidx.compose.foundation.rememberScrollState()
+            SkylarkTheme {
+                androidx.compose.foundation.layout.Box {
+                    Screen(actions)
+                    SubjectStrip(com.prajwal.skylark.data.Subject.entries, null, row, { picked += it }, androidx.compose.ui.Modifier.offset(y = 700.dp).testTag("row"), feed = places.here)
+                }
+            }
+        }
+        rest()
+        val strip = compose.onNodeWithTag("row")
+        strip.performTouchInput { swipe(center, center - Offset(0f, 900f), durationMillis = 140) }
+        rest()
+        assertEquals("up", 1, at)
+        strip.performTouchInput { swipe(center, center + Offset(0f, 500f), durationMillis = 140) }
+        rest()
+        assertEquals("and down", 0, at)
+        assertEquals(0, row.value)
+        strip.performTouchInput { swipe(center, center - Offset(500f, 20f), durationMillis = 200) }
+        rest()
+        assertTrue("along it", row.value > 300)
+        assertEquals(0, at)
+        assertEquals("nothing picked by any of that", emptyList<Any?>(), picked)
+        compose.runOnUiThread { CoroutineScope(Dispatchers.Main.immediate).launch { row.scrollTo(0) } }
+        rest()
+        compose.onNodeWithText("Games").performClick()
+        assertEquals(listOf(com.prajwal.skylark.data.Subject.GAMES), picked)
     }
 
     @Test fun `thrown against its end, a feed stays exactly where it is`() {

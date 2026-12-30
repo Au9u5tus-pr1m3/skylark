@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -93,10 +94,14 @@ fun FloatingBar(place: Place, onPlace: (Place) -> Unit, modifier: Modifier = Mod
 
 val StripHeight = 38.dp
 
-/** Which Shorts to show: all of them, or only those about one subject. */
+/**
+ * Which Shorts to show: all of them, or only those about one subject.
+ *
+ * @param feed what a swipe up or down moves. This is right where a thumb starts one.
+ */
 @Composable
-fun SubjectStrip(subjects: List<Subject>, current: Subject?, scroll: ScrollState, onPick: (Subject?) -> Unit, modifier: Modifier = Modifier) = Row(
-    modifier.widthIn(max = 470.dp).fillMaxWidth().padding(horizontal = 18.dp).height(StripHeight).glass().clip(CircleShape).horizontalScroll(scroll).selectableGroup().padding(horizontal = 3.dp),
+fun SubjectStrip(subjects: List<Subject>, current: Subject?, scroll: ScrollState, onPick: (Subject?) -> Unit, modifier: Modifier = Modifier, feed: PagerState? = null) = Row(
+    modifier.widthIn(max = 470.dp).fillMaxWidth().padding(horizontal = 18.dp).height(StripHeight).then(feed?.let { Modifier.movesFeed(it) } ?: Modifier).glass().clip(CircleShape).horizontalScroll(scroll).selectableGroup().padding(horizontal = 3.dp),
 ) {
     val dark = LocalDark.current
     // What is chosen moves to the middle, where there is more to be seen on both sides of it.
