@@ -89,7 +89,7 @@ object FeedParser {
                 url = e.child("link") ?: "https://github.com/$name", image = "https://opengraph.githubassets.com/1/$name",
                 publishedAt = minOf(day, now), fetchedAt = now,
             )
-        }.take(6)
+        }.take(6).spreadOut(now, 2)
     }
 
     /** Models under a fortnight old that are climbing. One is news on the day it first shows up here, not on the day it was uploaded. */
@@ -106,7 +106,10 @@ object FeedParser {
             url = "https://huggingface.co/$name", image = "https://cdn-thumbnails.huggingface.co/social-thumbnails/models/$name.png",
             publishedAt = now, fetchedAt = now,
         )
-    }.take(4)
+    }.take(4).spreadOut(now, 1)
+
+    /** A trending list has an order but no times. Placing its entries hours apart mixes them in with the day's news instead of stacking them on top of it. */
+    private fun List<Post>.spreadOut(now: Long, firstHour: Int) = mapIndexed { i, p -> p.copy(publishedAt = minOf(p.publishedAt, now - (firstHour + 3 * i) * 3_600_000L)) }
 
     /** Biggest declared picture first, then the first real one inside the article text. */
     private fun image(e: Element, html: String, summary: String, base: String): String? {

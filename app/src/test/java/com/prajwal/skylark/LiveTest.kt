@@ -54,7 +54,7 @@ class LiveTest {
         fun load(url: String?): String = if (url == null) "none" else runCatching { net.client.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { r -> "${r.code} ${r.header("Content-Type")}" } }.getOrElse { it.toString() }
         val icons = s.sources.map { src -> async(Dispatchers.IO) { src.id to load(src.icon) } }.awaitAll()
         out.println("ICONS not loading: " + icons.filter { !it.second.startsWith("200 image") })
-        for (q in listOf("Johnny Harris", "infographics show", "Nobody By This Name 123", "@kexp", "https://www.youtube.com/@Fireship/videos", "theverge.com", "https://simonwillison.net", "example.com"))
+        for (q in listOf("Johnny Harris", "infographics show", "the infographics show", "veritasium", "Tom Scott", "linus tech tips", "marques brownlee", "Primer", "real life lore", "wendover", "Not A Channel Anyone Would Make", "Nobody By This Name 123", "@kexp", "https://www.youtube.com/@Fireship/videos", "theverge.com", "https://simonwillison.net", "example.com"))
             out.println("ADD $q -> " + runCatching { AddSource(net).find(q) }.fold({ it.source.name + " | " + it.source.icon?.take(60) + " | " + it.source.url + " | " + it.latest.firstOrNull() }, { "ERR " + it.message }))
         out.close()
     }

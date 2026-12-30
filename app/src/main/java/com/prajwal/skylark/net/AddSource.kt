@@ -23,23 +23,26 @@ class AddSource(private val net: Net) {
             text.startsWith("https://") -> text
             text.contains('.') && !text.contains(' ') -> "https://$text"
             text.isEmpty() -> throw IOException("Type a YouTube channel’s name, or paste a link.")
-            // Most channels' addresses are their names run together: Johnny Harris is youtube.com/@johnnyharris.
             else -> return byName(text)
         }
         return if (Regex("^https://(www\\.|m\\.)?youtube\\.com/").containsMatchIn(url)) youtube(url) else website(url)
     }
 
+    /** Most channels' addresses are their names run together: Johnny Harris is youtube.com/@johnnyharris. */
     private suspend fun byName(name: String): Candidate {
-        val notFound = IOException("No YouTube channel goes by exactly that name. Open the channel on YouTube, copy its link and paste it here.")
-        val found = try { youtube("https://www.youtube.com/@" + name.filter { it.isLetterOrDigit() || it in "._-" }) } catch (e: IOException) {
-            throw if (e is UnknownHostException || e is InterruptedIOException) e else notFound
-        }
-        // A stranger may hold that address. Only accept a channel whose name shares a word with what was typed.
         fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 2 && it != "the" }.toSet()
+        fun run(s: String) = s.lowercase().filter { it.isLetterOrDigit() }.removePrefix("the")
         val typed = words(name)
-        val run = name.lowercase().filter { it.isLetterOrDigit() }
-        if (words(found.source.name).none { it in typed || run.contains(it) } && found.source.name.lowercase().filter { it.isLetterOrDigit() } != run) throw notFound
-        return found
+        val handle = name.filter { it.isLetterOrDigit() || it in "._-" }
+        var near: Candidate? = null
+        for (guess in listOf(handle, "the$handle", handle + "official", handle + "channel")) {
+            val found = try { youtube("https://www.youtube.com/@$guess") } catch (e: IOException) { if (e is UnknownHostException || e is InterruptedIOException) throw e else continue }
+            // A stranger may hold that address, so the channel's own name has to bear it out.
+            val its = found.source.name
+            if (run(its) == run(name) || typed.isNotEmpty() && words(its).containsAll(typed)) return found
+            if (near == null && words(its).any { it in typed || run(name).contains(it) }) near = found
+        }
+        return near ?: throw IOException("No YouTube channel goes by exactly that name. Open the channel on YouTube, copy its link and paste it here.")
     }
 
     private suspend fun youtube(url: String): Candidate {

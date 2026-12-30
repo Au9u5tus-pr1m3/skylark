@@ -85,9 +85,11 @@ class MediaTest {
     }
 
     @Test fun `a failed fetch sets an error`() {
-        val player = player { throw IOException("offline") }
+        val asked = java.util.concurrent.CountDownLatch(1)
+        val player = player { asked.await(); throw IOException("offline") }
         player.play("gd1977", "Grateful Dead")
         assertTrue(player.now.value!!.loading)
+        asked.countDown()
         player.await { it?.error != null }
         assertFalse(player.now.value!!.loading)
         player.stop()
